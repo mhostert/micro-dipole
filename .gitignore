@@ -1,0 +1,20 @@
+# Simulation output: ~3 GB of event files, regenerable with scripts/run_scan.py
+data/sim/
+
+# The MicroBooNE paper source and Supplemental Material, kept locally for
+# reference.  Not committed: it is the collaboration's material, freely
+# available from arXiv:2502.06064, and not ours to redistribute.
+resources/
+
+# Vector figures are regenerable from the notebooks; the PNGs are committed
+# because WRITEUP.md displays them.
+figures/**/*.pdf
+figures/*.pdf
+
+__pycache__/
+*.py[cod]
+.ipynb_checkpoints/
+*.egg-info/
+build/
+dist/
+.DS_Store

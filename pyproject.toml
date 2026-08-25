@@ -1,0 +1,26 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "bnb-dipole"
+version = "0.1.0"
+description = "Dipole-portal heavy neutral leptons on the BNB at MicroBooNE, with SIREN and DarkNews"
+readme = "README.md"
+requires-python = ">=3.9"
+license = {text = "MIT"}
+authors = [{name = "Matheus Hostert"}]
+dependencies = [
+    "numpy>=1.22",
+    "scipy>=1.8",
+    "matplotlib>=3.6",
+    "h5py>=3.0",
+    "awkward>=2.0",
+]
+
+[project.optional-dependencies]
+simulation = ["siren>=0.0.3", "DarkNews>=0.4.6"]
+notebook = ["jupyter", "ipykernel"]
+
+[tool.setuptools]
+packages = ["bnb_dipole"]

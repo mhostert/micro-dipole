@@ -1,0 +1,340 @@
+"""The (m_N, d_mu) exclusion plane: existing constraints and this analysis.
+
+The layout follows ``plots/final_limits.pdf`` of the ``nu-dipole`` repository
+(Vergani, Kamp, Diaz, Arguelles, Conrad, Shaevitz and Uchida,
+Phys. Rev. D 104 (2021) 095005): log-log axes over 10-2000 MeV and
+3e-8 - 1e-5 GeV^-1, grey filled regions for the existing laboratory and
+astrophysical constraints, the two MiniBooNE 95% CL preferred regions, dashed
+diagonals of constant proper decay length, and the MiniBooNE-excess benchmark
+starred at (472 MeV, 1.25e-6 GeV^-1).
+
+The digitised constraint curves are copied from that repository into
+``data/constraints/``; the unit conventions of each file differ and are applied
+in :func:`load_constraint`, following ``xsecs/plot_tools.py`` there.
+"""
+
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass
+
+import numpy as np
+
+from . import constants as c
+from . import plotting as P
+
+DATA_DIR = os.path.join(
+    os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+    "data", "constraints",
+)
+
+# Fine-structure constant and electron mass, to convert a neutrino magnetic
+# moment in Bohr-magneton-like units into the dipole coupling d [GeV^-1].
+ALPHA_QED = 1.0 / 137.03599908421
+E_QED = np.sqrt(4.0 * np.pi * ALPHA_QED)
+M_ELECTRON = 0.5109989500015e-3  # GeV
+MOMENT_TO_DIPOLE = E_QED**2 / (2.0 * M_ELECTRON)
+
+HBAR_C_CM = 1.973269804593025e-14  # cm per GeV^-1
+
+XLIM = (10.0, 2.0e3)
+"""HNL mass range of the figure [MeV]."""
+
+YLIM = (3e-8, 1e-5)
+"""Dipole coupling range of the figure [GeV^-1]."""
+
+BENCHMARK_STAR = (472.0, 1.25e-6)
+"""The MiniBooNE-excess benchmark marked in the reference figure."""
+
+
+# ---------------------------------------------------------------------------
+# Lifetime
+# ---------------------------------------------------------------------------
+def proper_decay_length_cm(mass_mev: np.ndarray, d_mu: np.ndarray,
+                           hnl_type: str = "dirac") -> np.ndarray:
+    """``c tau_0`` in centimetres for the dipole portal.
+
+    Uses ``Gamma = d^2 m^3 / (8 pi)``, the DarkNews convention verified in
+    :mod:`bnb_dipole.model`.
+    """
+
+    mass_gev = np.asarray(mass_mev, dtype=float) * 1e-3
+    d_mu = np.asarray(d_mu, dtype=float)
+    width = d_mu**2 * mass_gev**3 / (8.0 * np.pi)
+    if hnl_type.lower().startswith("maj"):
+        width = 2.0 * width
+    return HBAR_C_CM / width
+
+
+def format_ctau_label(log10_ctau_cm: float) -> str:
+    """Label for a constant-lifetime diagonal, as in the reference figure."""
+
+    exponent = int(round(log10_ctau_cm))
+    return rf"$c\tau_0 = 10^{{{exponent}}}$ cm"
+
+
+# ---------------------------------------------------------------------------
+# Digitised constraints
+# ---------------------------------------------------------------------------
+@dataclass
+class Constraint:
+    """One excluded region in the ``(m_N, d_mu)`` plane."""
+
+    name: str
+    mass_mev: np.ndarray
+    d_mu: np.ndarray
+    kind: str
+    """``"above"``  the curve is a lower edge, everything above is excluded;
+    ``"below"``  everything below is excluded;
+    ``"closed"``  the points trace a closed contour."""
+
+    label_xy: tuple[float, float] | None = None
+    label_rotation: float = 0.0
+
+
+#: Each entry gives the file, the unit conversions and how to fill it, matching
+#: ``initiate_main_plot`` in the reference implementation.
+CONSTRAINT_SPECS = {
+    "NOMAD": dict(
+        files=("existing/NOMAD.txt",),
+        mass_scale=1.0,       # already MeV
+        d_scale=np.sqrt(2.0),  # quoted for a single chirality
+        kind="above",
+        label_xy=(790, 1.0e-6),
+    ),
+    "CHARM-II": dict(
+        files=("existing/CHARM.txt",),
+        mass_scale=1e3,        # GeV -> MeV
+        d_scale=MOMENT_TO_DIPOLE,
+        kind="above",
+        label_xy=(15, 2.8e-7),
+    ),
+    "SN1987A": dict(
+        files=("existing/SN1987A.txt",),
+        mass_scale=1.0,
+        d_scale=1.0,
+        kind="below",
+        label_xy=(11, 3.5e-8),
+    ),
+    "Super-K": dict(
+        files=("existing/Gustafson_SK.dat",),
+        mass_scale=1e3,        # GeV -> MeV
+        d_scale=1e3,           # MeV^-1 -> GeV^-1
+        kind="closed",
+        label_xy=(62, 0.6e-6),
+        label_rotation=53.0,
+    ),
+    "Borexino": dict(
+        files=("existing/Plestid_borexino.dat",),
+        mass_scale=1e3,
+        d_scale=1e3,
+        kind="closed",
+        label_xy=(10.2, 1e-7),
+        label_rotation=80.0,
+    ),
+}
+
+
+def load_constraint(name: str, directory: str = DATA_DIR) -> Constraint:
+    """Load one digitised constraint, applying its unit convention."""
+
+    spec = CONSTRAINT_SPECS[name]
+    path = os.path.join(directory, spec["files"][0])
+    mass, d = np.genfromtxt(path, unpack=True)
+    return Constraint(
+        name=name,
+        mass_mev=mass * spec["mass_scale"],
+        d_mu=d * spec["d_scale"],
+        kind=spec["kind"],
+        label_xy=spec.get("label_xy"),
+        label_rotation=spec.get("label_rotation", 0.0),
+    )
+
+
+def close_region(mass_mev: np.ndarray, d_mu: np.ndarray, reorder: bool = True):
+    """Close a digitised contour into a drawable loop.
+
+    The Super-K file interleaves the lower and upper branches of its boundary
+    (the digitiser alternated between them), so the points must be re-ordered
+    before they can be drawn.  Sorting by polar angle about the centroid does
+    that, but only in the coordinates the reference implementation used:
+
+    ``x -> ln(x)`` for ``x > 1``, and ``y -> -ln(y)`` for ``0 < y < 1``.
+
+    The sign on the second is not cosmetic.  It flips the vertical axis
+    relative to ``log10(y)``, which changes the angular ordering and hence which
+    points are joined; sorting in plain ``log10`` collapses Super-K into a
+    rectangle with spikes.  This reproduces ``plot_closed_region`` in
+    ``nu-dipole/xsecs/plot_tools.py``.
+    """
+
+    x = np.asarray(mass_mev, dtype=float)
+    y = np.asarray(d_mu, dtype=float)
+
+    if reorder:
+        sx = np.sign(x)
+        ssx = np.where(np.abs(x) < 1, -1.0, 1.0)
+        tx = ssx * np.log(np.abs(x))
+        sy = np.sign(y)
+        ssy = np.where(np.abs(y) < 1, -1.0, 1.0)
+        ty = ssy * np.log(np.abs(y))
+
+        points = np.column_stack([tx, ty])
+        centred = points - points.mean(axis=0)
+        order = np.angle(centred[:, 0] + 1j * centred[:, 1]).argsort()
+        x, y = x[order], y[order]
+
+    return np.append(x, x[0]), np.append(y, y[0])
+
+
+def load_miniboone(directory: str = DATA_DIR) -> dict:
+    """The two MiniBooNE 95% CL preferred regions for the excess.
+
+    ``EnuQE`` fits the excess in reconstructed neutrino energy, ``CosTheta`` its
+    angular distribution.  These are the regions a dipole-portal HNL would have
+    to populate to explain MiniBooNE.
+    """
+
+    out = {}
+    for key, files in (
+        ("EnuQE", ("miniboone/EnuQE_0.950_CL_Path0.txt",)),
+        ("CosTheta", ("miniboone/CosTheta_0.950_CL_Path0.txt",)),
+    ):
+        paths = []
+        for name in files:
+            path = os.path.join(directory, name)
+            if os.path.exists(path):
+                paths.append(np.genfromtxt(path, unpack=True))
+        out[key] = paths
+    return out
+
+
+def load_minerva(directory: str = DATA_DIR) -> dict:
+    """MINERvA 95% CL limits, nominal background systematic."""
+
+    out = {}
+    for key, name in (
+        ("ME FHC", "minerva/MINERvA_FHC_nominal_d_tauN_0.dat"),
+        ("ME RHC", "minerva/MINERvA_RHC_nominal_d_tauN_0.dat"),
+    ):
+        path = os.path.join(directory, name)
+        if os.path.exists(path):
+            out[key] = np.genfromtxt(path, unpack=True)
+    return out
+
+
+# ---------------------------------------------------------------------------
+# The figure
+# ---------------------------------------------------------------------------
+def draw_background(ax, directory: str = DATA_DIR, *,
+                    show_minerva: bool = True,
+                    show_miniboone: bool = True,
+                    show_ctau: bool = True,
+                    ctau_levels=(-2, 0, 2, 4, 6, 8),
+                    limit_color: str = "dimgrey",
+                    fill_color: str = "0.86") -> dict:
+    """Draw everything except this analysis: constraints, MiniBooNE, lifetimes.
+
+    Returns a dict of proxy handles for building legends.
+    """
+
+    handles = {}
+
+    # -- constant-lifetime diagonals, drawn first so they sit underneath ----
+    if show_ctau:
+        mass_grid = np.geomspace(*XLIM, 400)
+        d_grid = np.geomspace(*YLIM, 400)
+        MM, DD = np.meshgrid(mass_grid, d_grid)
+        log_ctau = np.log10(proper_decay_length_cm(MM, DD))
+        contours = ax.contour(MM, DD, log_ctau, levels=list(ctau_levels),
+                              colors=[P.INK_MUTED], linestyles=["--"],
+                              linewidths=0.5, zorder=0)
+        ax.clabel(contours, inline=True, inline_spacing=3, fontsize=6,
+                  fmt=lambda v: format_ctau_label(v))
+
+    # -- existing constraints ---------------------------------------------
+    for name in CONSTRAINT_SPECS:
+        constraint = load_constraint(name, directory)
+        m, d = constraint.mass_mev, constraint.d_mu
+
+        if constraint.kind == "above":
+            ax.fill_between(m, d, np.full_like(d, YLIM[1] * 10),
+                            facecolor=fill_color, edgecolor="none", zorder=1)
+            ax.plot(m, d, color=limit_color, lw=0.6, zorder=3)
+        elif constraint.kind == "below":
+            ax.fill_between(m, np.full_like(d, YLIM[0] / 10), d,
+                            facecolor=fill_color, edgecolor="none", zorder=1)
+            ax.plot(m, d, color=limit_color, lw=0.6, zorder=3)
+        else:
+            x, y = close_region(m, d)
+            ax.fill(x, y, facecolor=fill_color, edgecolor="none", zorder=1)
+            ax.plot(x, y, color=limit_color, lw=0.6, zorder=3)
+
+        if constraint.label_xy is not None:
+            ax.annotate(name, xy=constraint.label_xy, color="grey",
+                        fontsize=8, rotation=constraint.label_rotation,
+                        zorder=4)
+
+    # -- MiniBooNE preferred regions ---------------------------------------
+    if show_miniboone:
+        regions = load_miniboone(directory)
+        for key, colour, label in (
+            ("EnuQE", "deeppink", r"$E_\nu^{\rm QE}$"),
+            ("CosTheta", "limegreen", r"$\cos\theta$"),
+        ):
+            for m, d in regions.get(key, []):
+                ax.plot(m, d, color=colour, lw=0.6, zorder=2)
+                patch, = ax.fill(m, d, facecolor=colour, alpha=0.5, zorder=2)
+                handles[key] = patch
+
+    # -- MINERvA -----------------------------------------------------------
+    if show_minerva:
+        for key, colour in (("ME FHC", "dodgerblue"), ("ME RHC", P.INK)):
+            data = load_minerva(directory).get(key)
+            if data is None:
+                continue
+            m, d = data
+            line, = ax.plot(m, d, color=colour, lw=1.0, zorder=3)
+            handles[key] = line
+
+    # -- benchmark ---------------------------------------------------------
+    ax.plot(*BENCHMARK_STAR, marker="*", markersize=11, color=P.INK,
+            markeredgecolor=P.SURFACE, markeredgewidth=0.6, linestyle="none",
+            zorder=6)
+
+    ax.set_xscale("log")
+    ax.set_yscale("log")
+    ax.set_xlim(*XLIM)
+    ax.set_ylim(*YLIM)
+    ax.set_xlabel(r"$m_{\mathcal{N}}$ [MeV]")
+    ax.set_ylabel(r"$d_{\mu \mathcal{N}}$ [GeV$^{-1}$]")
+    return handles
+
+
+def load_results(path: str | None = None) -> dict:
+    """Read ``data/limits.json`` written by ``scripts/compute_limits.py``.
+
+    JSON has no infinity, so unconstrained masses were stored as null; they come
+    back as ``inf``.
+    """
+
+    if path is None:
+        path = os.path.join(
+            os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+            "data", "limits.json",
+        )
+    import json
+
+    with open(path) as handle:
+        payload = json.load(handle)
+
+    def restore(obj):
+        if obj is None:
+            return np.inf
+        if isinstance(obj, dict):
+            return {k: restore(v) for k, v in obj.items()}
+        if isinstance(obj, list):
+            return [restore(v) for v in obj]
+        return obj
+
+    return restore(payload)
