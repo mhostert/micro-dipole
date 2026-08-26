@@ -51,11 +51,19 @@ BENCHMARK_STAR = (472.0, 1.25e-6)
 # Lifetime
 # ---------------------------------------------------------------------------
 def proper_decay_length_cm(mass_mev: np.ndarray, d_mu: np.ndarray,
-                           hnl_type: str = "dirac") -> np.ndarray:
+                           hnl_type: str = "majorana") -> np.ndarray:
     """``c tau_0`` in centimetres for the dipole portal.
 
-    Uses ``Gamma = d^2 m^3 / (8 pi)``, the DarkNews convention verified in
-    :mod:`bnb_dipole.model`.
+    ``Gamma = k d^2 m^3 / (8 pi)`` with ``k = 1`` for Dirac and ``k = 2`` for
+    Majorana, the DarkNews convention verified in
+    ``scripts/check_decay_kinematics.py``.
+
+    The default is **Majorana** here, unlike elsewhere in the package.  The
+    lifetime diagonals on this figure sit alongside the MiniBooNE and MINERvA
+    contours taken from ``nu-dipole``, which uses ``Gamma = d^2 m^3 / (4 pi)``
+    --- the Majorana normalisation.  Drawing them with the Dirac width would
+    displace every diagonal by a factor of two in lifetime relative to the
+    curves they are meant to annotate.
     """
 
     mass_gev = np.asarray(mass_mev, dtype=float) * 1e-3
@@ -231,6 +239,7 @@ def draw_background(ax, directory: str = DATA_DIR, *,
                     show_miniboone: bool = True,
                     show_ctau: bool = True,
                     ctau_levels=(-2, 0, 2, 4, 6, 8),
+                    ctau_hnl_type: str = "majorana",
                     limit_color: str = "dimgrey",
                     fill_color: str = "0.86") -> dict:
     """Draw everything except this analysis: constraints, MiniBooNE, lifetimes.
@@ -245,7 +254,7 @@ def draw_background(ax, directory: str = DATA_DIR, *,
         mass_grid = np.geomspace(*XLIM, 400)
         d_grid = np.geomspace(*YLIM, 400)
         MM, DD = np.meshgrid(mass_grid, d_grid)
-        log_ctau = np.log10(proper_decay_length_cm(MM, DD))
+        log_ctau = np.log10(proper_decay_length_cm(MM, DD, hnl_type=ctau_hnl_type))
         contours = ax.contour(MM, DD, log_ctau, levels=list(ctau_levels),
                               colors=[P.INK_MUTED], linestyles=["--"],
                               linewidths=0.5, zorder=0)

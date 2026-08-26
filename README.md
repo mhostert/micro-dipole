@@ -108,6 +108,7 @@ so the analysis half of the notebook runs without regenerating anything.
 | `validate_reweight.py` | cross-check reweighting against direct simulation |
 | `validate_against_paper.py` | reproduce published MicroBooNE numbers from HEPData |
 | `check_decay_width.py` | verify the decay width against DarkNews |
+| `check_decay_kinematics.py` | audit the decay: normalisation, angle, Dirac/Majorana |
 | `merge_manifests.py` | combine parallel `run_scan.py` manifests |
 
 ## Results
@@ -288,10 +289,18 @@ The decay width is
 Gamma(N -> nu gamma) = d_mu^2 m_N^3 / (8 pi)      (Dirac; x2 for Majorana)
 ```
 
-— note the `8 pi`, not the `4 pi` that appears in some of the literature with a
-different operator normalisation.  This is verified against DarkNews by
-`scripts/check_decay_width.py`; getting it wrong by two rescales every decay
-length by two and quietly biases the dirt and dump rates.
+with `k = 1` for Dirac and `k = 2` for Majorana — note the `8 pi`, not the
+`4 pi` that appears in some of the literature. `nu-dipole` uses
+`d^2 m^3 / (4 pi)`, which is exactly the DarkNews **Majorana** width. This
+analysis runs Dirac; the lifetime contours on the exclusion plane are drawn with
+the Majorana width to match the MiniBooNE/MINERvA curves they annotate.
+
+For a Dirac HNL the photon is emitted with a maximally asymmetric
+`dGamma/dcos ~ (1 -+ cos)`; for Majorana it is flat. That sign changes the mean
+lab photon energy by a factor of two, so it is worth checking — and DarkNews'
+`differential_width` disagrees with its own sampler about which particle's angle
+`cost` refers to. Harmless here (the factor cancels in SIREN's weight ratio), but
+`scripts/check_decay_kinematics.py` documents and verifies all of it.
 
 ## What is assumed
 

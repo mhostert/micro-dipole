@@ -149,6 +149,78 @@ it was a factor 4.4 in the total rate.
 `events.load(..., model=...)` now applies it and records
 `EventSet.survival_applied`; `reweight()` warns if handed uncorrected weights.
 
+### The decay rate: normalisation, angle, Dirac vs Majorana
+
+Factors of two and sign conventions are the classic way to get a dipole analysis
+quietly wrong, so every layer the rate passes through was audited
+(`scripts/check_decay_kinematics.py`).
+
+**Normalisation.** DarkNews uses
+
+$$\Gamma(N_i \to N_j\gamma) = k\,\frac{d^2 m_i^3}{8\pi}\left(1-r^2\right)^3,
+\qquad r = m_j/m_i,$$
+
+with $k=1$ for Dirac and $k=2$ for Majorana — the Majorana state decays to both
+$\nu\gamma$ and $\bar\nu\gamma$. The differential integrates to the total
+exactly, for both types and both helicities, and the upscattering cross section
+is **identical** between them, so the whole Dirac/Majorana difference sits in the
+decay. Note $\mu_{\rm tr}^{\mu4} = 2d_\mu$ between DarkNews' convention and the
+literature's.
+
+**A convention clash worth knowing about.** `nu-dipole` (Vergani *et al.*,
+PRD **104** (2021) 095005) uses $\Gamma = d^2m^3/(4\pi)$ — which is exactly
+DarkNews' **Majorana** width, twice its Dirac one. This analysis runs Dirac.
+Two consequences:
+
+* The lifetime diagonals on the exclusion plane sit alongside MiniBooNE and
+  MINERvA contours taken from that work, so `bnb_dipole.limits` draws them with
+  `hnl_type="majorana"`. Using the Dirac width would displace every $c\tau_0$
+  contour by a factor of two relative to the curves it annotates. *(This was
+  wrong in an earlier version of the figure and is now fixed.)*
+* The **limit curve itself** is still Dirac while the overlaid contours are
+  Majorana. Switching costs less than it might look: Majorana($d$) has the same
+  width as Dirac($\sqrt2 d$) but half the production, and a flat angular
+  distribution, so it is constructible exactly from the same events. The limits
+  move by 0–40%:
+
+  | $m_N$ | 80 MeV | 200 MeV | 470 MeV |
+  |---|---|---|---|
+  | Dirac 95% CL | 3.22e-7 | 2.61e-7 | 1.01e-6 |
+  | Majorana 95% CL | 3.22e-7 | 3.66e-7 | 1.33e-6 |
+
+**The angular distribution, and a bug in DarkNews.** For a Dirac HNL the photon
+distribution in the parent rest frame is maximally asymmetric,
+$d\Gamma/d\cos\theta \propto (1 \mp \cos\theta)$; for Majorana it is flat,
+the two opposite asymmetries cancelling. That asymmetry matters here because
+$E_\gamma^{\rm lab} = \gamma E^*(1+\beta\cos\theta^*)$ — the sign changes the
+mean lab photon energy by a **factor of two**.
+
+`diff_gamma_Ni_to_Nj_gamma` is documented as `Ni(k) -> Nj(k1) gamma(k2)` and its
+angular term is built from `k1CM`, the **daughter's** momentum — so its `cost`
+argument is the daughter's angle. Two callers disagree:
+
+* `integrands.py` samples `cost` as *"angle between nu_daughter and z axis"*, and
+  `phase_space.two_body_decay` builds the photon back-to-back with it. This
+  matches the function's own definition.
+* `processes.py::FermionSinglePhotonDecay.differential_width` boosts the
+  **photon** into the parent frame and passes *its* cosine. Since
+  $\cos\theta_\gamma = -\cos\theta_{\rm daughter}$, this evaluates the rate
+  with the asymmetry reversed.
+
+Generated events follow the sampler, so they carry the convention the analytic
+formula was derived for, and the simulated distribution reproduces the predicted
+slope to 3% (+1.03 against +1.00). The mismatch is **harmless in this analysis**
+because SIREN applies `FinalStateProbability` to the physical *and* the
+generation probability with the same interaction collection, so the angular
+factor cancels in the ratio. It would bite anyone using `DifferentialDecayWidth`
+directly for reweighting.
+
+Had the sign gone the other way it would have mattered a great deal — mirroring
+it drops the mean lab photon energy from 620 to 304 MeV at $m_N = 80$ MeV and
+raises the preference from $\Delta\chi^2 = 1.2$ to 5.6, which is most of the
+gap this analysis attributes to the 3+2 model. That sensitivity is the reason
+the audit is worth running.
+
 ### The decay width convention
 
 DarkNews uses $\Gamma = d_\mu^2 m_N^3/(8\pi)$, not the $4\pi$ that appears in
