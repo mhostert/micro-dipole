@@ -223,19 +223,22 @@ class MassPointResult:
 
     chi2_null: float
     upper_limit: float
-    """90% CL (by default) upper limit on ``d_mu``, or inf if unconstrained."""
+    """Upper limit on ``d_mu`` at the primary CL, or inf if unconstrained."""
 
     best_d: float
     """Coupling minimising ``chi^2``; equals 0 if no signal is preferred."""
 
     best_chi2: float
 
+    upper_limits: dict = None
+    """Upper limit keyed by confidence level, for every CL that was requested."""
+
 
 def limit_for_mass(events: EventSet, reference: DipoleModel,
                    fit: SpectrumFit, response: MicroBooNEResponse,
                    edges: np.ndarray, d_grid: np.ndarray,
                    pot: float = c.POT_PHOTON_SEARCH,
-                   cl: float = 0.90) -> MassPointResult:
+                   cl: float = 0.90, cls=None) -> MassPointResult:
     """Scan the coupling at fixed mass and extract the upper limit.
 
     The limit is the smallest coupling above the best fit at which the
@@ -243,7 +246,18 @@ def limit_for_mass(events: EventSet, reference: DipoleModel,
     CL for one degree of freedom.  Scanning rather than assuming a ``d^4``
     scaling matters because the rate turns over once the HNL becomes short
     lived enough to decay before reaching the detector.
+
+    ``cls`` requests several confidence levels at once.  The cost of this
+    function is the ``len(d_grid)`` calls to :func:`predict` that build the
+    ``chi^2`` curve, and that curve does not depend on the confidence level, so
+    asking for 90% and 95% together is barely more expensive than one alone.
+
+    :attr:`MassPointResult.chi2` is the whole curve, which is what lets the
+    *preferred* region be contoured in the ``(m_N, d_mu)`` plane rather than
+    only the upper limit being drawn.
     """
+
+    levels = tuple(dict.fromkeys((cl,) + tuple(cls or ())))
 
     d_grid = np.asarray(d_grid, dtype=float)
     rates = np.zeros_like(d_grid)
@@ -262,23 +276,23 @@ def limit_for_mass(events: EventSet, reference: DipoleModel,
     else:
         best_d, best_chi2 = 0.0, chi2_null
 
-    threshold = stats.norm.ppf(cl) ** 2
-    delta = chi2 - best_chi2 - threshold
+    def crossing(level):
+        threshold = stats.norm.ppf(level) ** 2
+        delta = chi2 - best_chi2 - threshold
+        start = i_best if best_d > 0 else 0
+        for i in range(start, len(d_grid) - 1):
+            if delta[i] <= 0 < delta[i + 1]:
+                def excess(log_d):
+                    target = reference.rescaled(np.exp(log_d))
+                    spectrum = predict(events, reference, target, response,
+                                       edges, pot)
+                    return fit.chi2(spectrum) - best_chi2 - threshold
 
-    # Walk upwards from the best fit and find the first crossing.
-    upper = np.inf
-    start = i_best if best_d > 0 else 0
-    for i in range(start, len(d_grid) - 1):
-        if delta[i] <= 0 < delta[i + 1]:
-            def excess(log_d):
-                target = reference.rescaled(np.exp(log_d))
-                spectrum = predict(events, reference, target, response, edges, pot)
-                return fit.chi2(spectrum) - best_chi2 - threshold
+                return float(np.exp(optimize.brentq(
+                    excess, np.log(d_grid[i]), np.log(d_grid[i + 1]), xtol=1e-10)))
+        return np.inf
 
-            upper = float(np.exp(optimize.brentq(
-                excess, np.log(d_grid[i]), np.log(d_grid[i + 1]), xtol=1e-10
-            )))
-            break
+    upper_limits = {level: crossing(level) for level in levels}
 
     return MassPointResult(
         m4=reference.m4,
@@ -286,7 +300,8 @@ def limit_for_mass(events: EventSet, reference: DipoleModel,
         rates=rates,
         chi2=chi2,
         chi2_null=chi2_null,
-        upper_limit=upper,
+        upper_limit=upper_limits[cl],
+        upper_limits=upper_limits,
         best_d=best_d,
         best_chi2=best_chi2,
     )

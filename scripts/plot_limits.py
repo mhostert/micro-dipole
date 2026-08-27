@@ -23,6 +23,7 @@ from bnb_dipole import plotting as P
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 UBOONE_COLOR = "darkorange"
+PREFERRED_COLOR = P.BLUE      # steelblue, the first entry of the shared palette
 
 
 def main() -> int:
@@ -34,6 +35,19 @@ def main() -> int:
     parser.add_argument("--name", default="final_exclusion_plane")
     parser.add_argument("--by-region", action="store_true",
                         help="also draw the dirt/dump/detector decomposition")
+    parser.add_argument("--no-preferred", action="store_true",
+                        help="omit the region the fit prefers")
+    parser.add_argument("--no-background", action="store_true",
+                        help="drop the external constraints; for models they do "
+                             "not apply to, such as 3+2")
+    parser.add_argument("--xlim", type=float, nargs=2, default=None)
+    parser.add_argument("--ylim", type=float, nargs=2, default=None)
+    parser.add_argument("--xlabel", default=None)
+    parser.add_argument("--ylabel", default=None)
+    parser.add_argument("--title", default=None)
+    parser.add_argument("--ctau-delta", type=float, default=None,
+                        help="mass splitting, if the lifetime contours should "
+                             "use the 3+2 width rather than the 3+1 one")
     args = parser.parse_args()
 
     P.use_style()
@@ -44,18 +58,42 @@ def main() -> int:
     limit = np.array(entry[f"limit_{args.cl}"], dtype=float)
 
     fig, ax = plt.subplots(figsize=(6.2, 4.6))
-    handles = L.draw_background(ax)
+    xlim = tuple(args.xlim) if args.xlim else L.XLIM
+    ylim = tuple(args.ylim) if args.ylim else L.YLIM
+    if args.no_background:
+        handles = L.draw_axes_only(ax, xlim=xlim, ylim=ylim,
+                                   xlabel=args.xlabel, ylabel=args.ylabel,
+                                   ctau_delta=args.ctau_delta)
+    else:
+        handles = L.draw_background(ax)
 
     # -- this analysis -----------------------------------------------------
     finite = np.isfinite(limit)
     # zorder 1.6 puts the shading above the grey existing limits but below the
     # MiniBooNE preferred regions (zorder 2), which are what it is compared to.
     ax.fill_between(masses[finite], limit[finite],
-                    np.full(finite.sum(), L.YLIM[1] * 10),
+                    np.full(finite.sum(), ylim[1] * 10),
                     facecolor=UBOONE_COLOR, alpha=0.20, edgecolor="none",
                     zorder=1.6)
     uboone, = ax.plot(masses[finite], limit[finite], color=UBOONE_COLOR,
                       lw=2.4, zorder=5)
+
+    # -- the region the fit prefers ---------------------------------------
+    # The data sit above prediction, so a signal is preferred rather than
+    # merely tolerated; showing only the upper limit would hide that.
+    preferred = None
+    if not args.no_preferred and entry.get("chi2"):
+        best = L.draw_preferred(ax, entry, d_grid=results["d_grid"],
+                                color=PREFERRED_COLOR)
+        preferred = plt.Rectangle((0, 0), 1, 1, facecolor=PREFERRED_COLOR,
+                                  alpha=0.38, edgecolor=PREFERRED_COLOR)
+        ax.plot(*best, marker="+", markersize=9, markeredgewidth=1.6,
+                color=PREFERRED_COLOR, zorder=6)
+        print(f"best fit over the plane: m_N = {best[0]:.0f} MeV, "
+              f"d_mu = {best[1]:.3e} GeV^-1")
+    elif not args.no_preferred:
+        print("note: this limits file has no chi^2 curves, so the preferred "
+              "region is not drawn; regenerate with scripts/compute_limits.py")
 
     if args.by_region:
         for region, style in (("dirt", "--"), ("detector", ":"), ("dump", "-.")):
@@ -89,7 +127,10 @@ def main() -> int:
         ax.add_artist(leg_mv)
 
     main_handles = [uboone]
-    main_labels = [rf"MicroBooNE $1\gamma0p$ ({args.cl}\% CL)"]
+    main_labels = [rf"excluded, {args.cl}\% CL"]
+    if preferred is not None:
+        main_handles.append(preferred)
+        main_labels.append(r"preferred, 68 / 95\% CL")
     if args.by_region:
         for region, style in (("dirt", "--"), ("detector", ":"), ("dump", "-.")):
             values = np.array(entry["regions"][region], dtype=float)
@@ -103,11 +144,13 @@ def main() -> int:
                          bbox_to_anchor=(0.015, 0.995) if args.by_region else None,
                          fontsize=8.5,
                          frameon=True, framealpha=0.85, edgecolor="none",
-                         facecolor=P.SURFACE, title=r"This work",
+                         facecolor=P.SURFACE,
+                         title=r"This work, MicroBooNE $1\gamma0p$",
                          title_fontsize=8.5)
     leg_main._legend_box.align = "left"
 
-    ax.set_title(r"$d_{\tau \mathcal{N}} = 0$", fontsize=10)
+    ax.set_title(args.title if args.title is not None
+                 else r"$d_{\tau \mathcal{N}} = 0$", fontsize=9.5, pad=8)
 
     os.makedirs(args.outdir, exist_ok=True)
     stem = os.path.join(args.outdir, args.name)

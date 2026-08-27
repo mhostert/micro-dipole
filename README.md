@@ -118,21 +118,19 @@ spectrum at 6.34e20 POT, fine binning:
 
 | m_N [MeV] | 20 | 50 | 80 | 120 | 200 | 300 | 470 | 600 | 1000 |
 |---|---|---|---|---|---|---|---|---|---|
-| 90% CL | 1.03e-6 | 4.48e-7 | 3.09e-7 | 2.48e-7 | **2.43e-7** | 4.07e-7 | 9.30e-7 | 1.63e-6 | 6.22e-6 |
-| 95% CL | 1.06e-6 | 4.63e-7 | 3.22e-7 | 2.60e-7 | **2.61e-7** | 4.54e-7 | 1.01e-6 | 1.78e-6 | 6.77e-6 |
+| 90% CL | 1.33e-6 | 6.12e-7 | 4.47e-7 | **3.88e-7** | 5.36e-7 | 7.79e-7 | 1.83e-6 | 2.82e-6 | 9.82e-6 |
+| 95% CL | 1.36e-6 | 6.27e-7 | 4.60e-7 | **4.03e-7** | 5.70e-7 | 8.33e-7 | 1.94e-6 | 3.00e-6 | 1.06e-5 |
 
-The MiniBooNE energy-spectrum benchmark (470 MeV, 1.25e-6) is **excluded**; the
-angular-fit benchmark (80 MeV, 1.7e-7) is not.
+**Neither** MiniBooNE benchmark is excluded: the 90% CL limit at 470 MeV is
+1.83e-6, above the 1.25e-6 of the energy-spectrum fit.
 
-**A 2σ excess, but only ~1σ preference for the dipole.**  The two are not in
-tension — it is a shape mismatch.  48 of the 83 excess events sit in the single
-150–250 MeV bin, and a dipole-portal HNL cannot put photons there: the photon
-takes roughly half the HNL energy and the HNL inherits a BNB spectrum peaking
-near 700 MeV, so the signal peaks well *above* the excess.  Turning the signal
-on buys little at low energy and costs immediately at high energy, so the best
-fit improves χ² by only ~1.  The corollary is that the exclusion is strong
-*because* the fit is indifferent: the limit is set by the bins above 400 MeV
-where data and prediction agree.  See `figures/15_shape_mismatch.pdf`.
+**How well does the dipole fit the excess?**  Reasonably well — Δχ² ≈ 5.6 at
+m_N = 80 MeV (~2.4σ), and 4.8–7.7 across 20–200 MeV, against data departing from
+prediction at 2.3σ.  That depends entirely on the rest-frame decay angle, since
+`E_gamma^lab = gamma E* (1 + beta cos(theta*))`; DarkNews' sampler mirrors that
+distribution and `events.fix_decay_angle` repairs it.  Because a signal is
+preferred, the limits are weaker than a null result would give.  See
+`figures/15_shape_comparison.pdf`.
 
 ## A second heavy state: 3+2
 

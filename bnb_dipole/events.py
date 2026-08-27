@@ -253,6 +253,60 @@ class EventSet:
         return len(self.weight)
 
 
+def fix_decay_angle(up_vertex: np.ndarray, hnl_p4: np.ndarray,
+                     photon_p4: np.ndarray, mass: float) -> np.ndarray:
+    """Mirror ``cos(theta*)`` of the photon in the parent rest frame.
+
+    DarkNews' sampler and its analytic rate disagree about which particle's
+    angle the differential width is a function of.
+    ``scripts/derive_dipole_width.py`` settles it with explicit spinors: the
+    rate is a function of the **photon** angle,
+
+    .. math::  \frac{d\Gamma}{d\cos\theta_\gamma} \propto
+               1 - h\cos\theta_\gamma \quad (\text{Dirac}),
+
+    reproducing DarkNews' own ``diff_gamma_Ni_to_Nj_gamma`` to 1e-16 when
+    evaluated at ``cos(theta_photon)``, and missing it by a factor two when
+    evaluated at ``cos(theta_daughter)``.
+
+    But ``integrands.py`` samples that variable as the *daughter's* angle and
+    ``phase_space.two_body_decay`` then places the photon back to back with it,
+    so generated events carry the mirrored distribution.  Since the two are
+    related by ``cos(theta*) -> -cos(theta*)``, rebuilding the photon about the
+    parent's direction repairs it exactly -- no reweighting, no lost statistics,
+    no re-simulation.
+
+    It matters: the lab energy is ``gamma E*(1 + beta cos(theta*))``, so the
+    mirror moves the mean photon energy by a factor of two.
+    """
+
+    energy, momentum = hnl_p4[:, 0], hnl_p4[:, 1:]
+    magnitude = np.linalg.norm(momentum, axis=1)
+    good = (magnitude > 0) & (energy > 0)
+    if not np.any(good):
+        return photon_p4
+
+    beta = np.zeros_like(energy)
+    gamma = np.ones_like(energy)
+    beta[good] = magnitude[good] / energy[good]
+    gamma[good] = energy[good] / max(mass, 1e-12)
+    direction = np.zeros_like(momentum)
+    direction[good] = momentum[good] / magnitude[good, None]
+
+    parallel = np.sum(photon_p4[:, 1:] * direction, axis=1)
+    perpendicular = photon_p4[:, 1:] - parallel[:, None] * direction
+
+    energy_cm = gamma * (photon_p4[:, 0] - beta * parallel)
+    parallel_cm = -gamma * (parallel - beta * photon_p4[:, 0])      # the mirror
+
+    energy_lab = gamma * (energy_cm + beta * parallel_cm)
+    parallel_lab = gamma * (parallel_cm + beta * energy_cm)
+
+    fixed = np.column_stack(
+        [energy_lab, parallel_lab[:, None] * direction + perpendicular])
+    return np.where(good[:, None], fixed, photon_p4)
+
+
 def survival_probability(up_vertex: np.ndarray, hnl_p4: np.ndarray,
                          model, inset: float = 0.0) -> np.ndarray:
     """``exp(-L/lambda)``: the HNL reaching the fiducial volume before decaying.
@@ -277,7 +331,8 @@ def survival_probability(up_vertex: np.ndarray, hnl_p4: np.ndarray,
 
 
 def load(stem: str, geometry: BNBGeometry | None = None,
-         model=None, model_tag: str = "", apply_survival: bool = True) -> EventSet:
+         model=None, model_tag: str = "", apply_survival: bool = True,
+         fix_angle: bool = True) -> EventSet:
     """Load a SIREN run written by :func:`bnb_dipole.simulate.run`.
 
     ``stem`` is the path stem returned by ``run`` (without the ``.hdf5``).
@@ -292,6 +347,10 @@ def load(stem: str, geometry: BNBGeometry | None = None,
         production outside the detector.
     apply_survival:
         Set False to keep SIREN's raw weights deliberately, for diagnostics.
+    fix_angle:
+        Apply :func:`fix_decay_angle`, correcting the mirrored photon angular
+        distribution that DarkNews' sampler produces.  Set False only to
+        reproduce the uncorrected behaviour.
     """
 
     import awkward as ak
@@ -343,6 +402,19 @@ def load(stem: str, geometry: BNBGeometry | None = None,
                 if stype == PDG_GAMMA:
                     photon_p4[i] = smom
                     break
+
+    if fix_angle:
+        if model is None:
+            import warnings
+
+            warnings.warn(
+                "load() was not given the simulated model, so the decay-angle "
+                "correction was skipped; the photon angular distribution is "
+                "mirrored and the lab energies are systematically wrong.",
+                RuntimeWarning, stacklevel=2)
+        else:
+            photon_p4 = fix_decay_angle(up_vertex, hnl_p4, photon_p4,
+                                        model.propagating_mass)
 
     region = geometry.classify(up_vertex[:, 0], up_vertex[:, 1], up_vertex[:, 2])
 

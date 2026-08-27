@@ -71,6 +71,7 @@ def main() -> int:
             "limit_95": [],
             "best_d": [],
             "delta_chi2_best": [],
+            "chi2": [],
             "regions": {r: [] for r in REGIONS},
         }
 
@@ -91,16 +92,17 @@ def main() -> int:
             stems = {k: os.path.join(REPO, v) for k, v in record["stems"].items()}
             events = analysis.load_mass_point(stems, reference, geometry=geom)
 
-            res90 = analysis.limit_for_mass(events, reference, fit, response,
-                                            edges, d_grid, cl=0.90)
-            res95 = analysis.limit_for_mass(events, reference, fit, response,
-                                            edges, d_grid, cl=0.95)
+            # one chi^2 curve serves both confidence levels
+            res = analysis.limit_for_mass(events, reference, fit, response,
+                                          edges, d_grid, cl=0.90, cls=(0.95,))
 
             entry["masses"].append(m4)
-            entry["limit_90"].append(res90.upper_limit)
-            entry["limit_95"].append(res95.upper_limit)
-            entry["best_d"].append(res90.best_d)
-            entry["delta_chi2_best"].append(fit.chi2_null - res90.best_chi2)
+            entry["limit_90"].append(res.upper_limits[0.90])
+            entry["limit_95"].append(res.upper_limits[0.95])
+            entry["best_d"].append(res.best_d)
+            entry["delta_chi2_best"].append(fit.chi2_null - res.best_chi2)
+            # the whole curve, so the *preferred* region can be contoured later
+            entry["chi2"].append(res.chi2.tolist())
 
             for region in REGIONS:
                 subset = events.by_region(region)
@@ -112,9 +114,10 @@ def main() -> int:
                 entry["regions"][region].append(sub.upper_limit)
 
             print(f"  m_N = {m4 * 1e3:6.0f} MeV   "
-                  f"90% {res90.upper_limit:.3e}   95% {res95.upper_limit:.3e}   "
-                  f"best d {res90.best_d:.2e}  "
-                  f"(Delta chi2 = {fit.chi2_null - res90.best_chi2:+.2f})")
+                  f"90% {res.upper_limits[0.90]:.3e}   "
+                  f"95% {res.upper_limits[0.95]:.3e}   "
+                  f"best d {res.best_d:.2e}  "
+                  f"(Delta chi2 = {fit.chi2_null - res.best_chi2:+.2f})")
 
         out["binnings"][binning] = entry
 

@@ -74,6 +74,29 @@ def proper_decay_length_cm(mass_mev: np.ndarray, d_mu: np.ndarray,
     return HBAR_C_CM / width
 
 
+def proper_decay_length_32_cm(mass4_mev, d_45, delta=0.2, hnl_type="dirac"):
+    """``c tau_0`` in centimetres for the 3+2 chain ``N5 -> N4 gamma``.
+
+    Distinct from :func:`proper_decay_length_cm` in two ways that both matter at
+    the factor-of-twenty level: the decaying state is ``N5``, not ``N4``, and the
+    width carries the phase-space suppression ``(1 - r^2)^3`` with
+    ``r = m4/m5 = 1/(1+delta)``.  Annotating a 3+2 plane with the 3+1 formula
+    would misplace every contour badly.
+
+    ``mass4_mev`` is the *lighter* state, since that is what the 3+2 figures put
+    on the x axis.
+    """
+
+    m4 = np.asarray(mass4_mev, dtype=float) * 1e-3
+    m5 = m4 * (1.0 + delta)
+    r = 1.0 / (1.0 + delta)
+    width = (np.asarray(d_45, dtype=float) ** 2 * m5**3 / (8.0 * np.pi)
+             * (1.0 - r**2) ** 3)
+    if hnl_type.lower().startswith("maj"):
+        width = 2.0 * width
+    return HBAR_C_CM / width
+
+
 def format_ctau_label(log10_ctau_cm: float) -> str:
     """Label for a constant-lifetime diagonal, as in the reference figure."""
 
@@ -234,6 +257,44 @@ def load_minerva(directory: str = DATA_DIR) -> dict:
 # ---------------------------------------------------------------------------
 # The figure
 # ---------------------------------------------------------------------------
+def draw_axes_only(ax, xlim=XLIM, ylim=YLIM, xlabel=None, ylabel=None,
+                   show_ctau=True, ctau_levels=(-2, 0, 2, 4, 6, 8),
+                   ctau_hnl_type="dirac", ctau_delta=None):
+    """Set up the plane with lifetime diagonals but no external constraints.
+
+    For models the published constraints do not apply to.  CHARM-II, Borexino,
+    SN 1987A, Super-K, NOMAD, MINERvA and the MiniBooNE regions are all derived
+    for the single-HNL portal, where one coupling controls both production and
+    decay; in the 3+2 chain those are separate couplings and the lifetime
+    carries an extra ``(1-r^2)^3``, so none of them transfer.  Drawing them
+    anyway would invite exactly the comparison that is not valid.
+    """
+
+    if show_ctau:
+        mass_grid = np.geomspace(*xlim, 400)
+        d_grid = np.geomspace(*ylim, 400)
+        MM, DD = np.meshgrid(mass_grid, d_grid)
+        if ctau_delta is None:
+            log_ctau = np.log10(proper_decay_length_cm(MM, DD,
+                                                       hnl_type=ctau_hnl_type))
+        else:
+            log_ctau = np.log10(proper_decay_length_32_cm(
+                MM, DD, delta=ctau_delta, hnl_type=ctau_hnl_type))
+        contours = ax.contour(MM, DD, log_ctau, levels=list(ctau_levels),
+                              colors=[P.INK_MUTED], linestyles=["--"],
+                              linewidths=0.5, zorder=0)
+        ax.clabel(contours, inline=True, inline_spacing=3, fontsize=6,
+                  fmt=lambda v: format_ctau_label(v))
+
+    ax.set_xscale("log")
+    ax.set_yscale("log")
+    ax.set_xlim(*xlim)
+    ax.set_ylim(*ylim)
+    ax.set_xlabel(xlabel or r"$m_{\mathcal{N}}$ [MeV]")
+    ax.set_ylabel(ylabel or r"$d_{\mu \mathcal{N}}$ [GeV$^{-1}$]")
+    return {}
+
+
 def draw_background(ax, directory: str = DATA_DIR, *,
                     show_minerva: bool = True,
                     show_miniboone: bool = True,
@@ -347,3 +408,74 @@ def load_results(path: str | None = None) -> dict:
         return obj
 
     return restore(payload)
+
+
+# ---------------------------------------------------------------------------
+# Preferred regions
+# ---------------------------------------------------------------------------
+#: Delta chi^2 thresholds for a two-parameter (mass, coupling) region.
+DELTA_CHI2_2DOF = {0.68: 2.30, 0.90: 4.61, 0.95: 5.99}
+
+
+def preferred_region(entry, d_grid=None, levels=(0.68, 0.95), n_mass=200):
+    """Build the ``(m_N, d_mu)`` region the fit prefers, from the chi^2 curves.
+
+    ``entry`` is one binning's block of ``data/limits.json``, which stores the
+    whole ``chi^2`` curve at every simulated mass.  Those curves form a grid
+    over the plane; shifting to its global minimum and contouring at the
+    two-degree-of-freedom thresholds gives the preferred region, in the same
+    sense as the MiniBooNE contours drawn alongside it.
+
+    The simulated masses are sparse, so the grid is interpolated onto a finer
+    axis in ``log m``.  ``chi^2`` varies smoothly with mass at fixed coupling,
+    so this smooths the contour rather than inventing structure -- but the
+    resolution of the region is still set by the simulated masses, not by
+    ``n_mass``.
+
+    Returns ``(mass_mev, d_grid, delta_chi2, thresholds)`` ready for
+    ``ax.contour``/``contourf``; ``delta_chi2`` has shape ``(len(d), len(mass))``.
+    """
+
+    masses = np.asarray(entry["masses"], dtype=float) * 1e3        # MeV
+    if d_grid is None:
+        d_grid = entry["d_grid"]
+    d_grid = np.asarray(d_grid, dtype=float)
+    chi2 = np.asarray(entry["chi2"], dtype=float)                  # (mass, d)
+    if chi2.size == 0:
+        raise ValueError(
+            "this limits file has no chi^2 curves; regenerate it with a "
+            "current scripts/compute_limits.py")
+
+    fine = np.geomspace(masses.min(), masses.max(), n_mass)
+    interpolated = np.empty((fine.size, d_grid.size))
+    for j in range(d_grid.size):
+        interpolated[:, j] = np.interp(np.log(fine), np.log(masses), chi2[:, j])
+
+    delta = interpolated - np.nanmin(interpolated)
+    thresholds = [DELTA_CHI2_2DOF[level] for level in levels]
+    return fine, d_grid, delta.T, thresholds
+
+
+def draw_preferred(ax, entry, d_grid=None, levels=(0.68, 0.95),
+                   color=P.BLUE, alphas=(0.38, 0.20), linewidth=1.2,
+                   zorder=3):
+    """Shade the preferred region and outline it.
+
+    Drawn on top of the excluded shading but below the annotations, so that the
+    two can be read together: the preferred band is where the data would like
+    the signal to be, the excluded region is where it may not be.
+    """
+
+    mass, d_grid, delta, thresholds = preferred_region(entry, d_grid=d_grid,
+                                                       levels=levels)
+    order = np.argsort(thresholds)[::-1]
+    for rank, index in enumerate(order):
+        ax.contourf(mass, d_grid, delta, levels=[0.0, thresholds[index]],
+                    colors=[color], alpha=alphas[min(rank, len(alphas) - 1)],
+                    zorder=zorder)
+    ax.contour(mass, d_grid, delta, levels=sorted(thresholds), colors=[color],
+               linewidths=linewidth, linestyles=["-", "--"][:len(thresholds)],
+               zorder=zorder + 0.1)
+
+    best = np.unravel_index(np.argmin(delta), delta.shape)
+    return mass[best[1]], d_grid[best[0]]

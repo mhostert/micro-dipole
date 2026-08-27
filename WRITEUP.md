@@ -31,19 +31,26 @@ shower-energy spectrum at $6.34\times10^{20}$ POT:
 
 | $m_N$ [MeV] | 20 | 50 | 80 | 120 | 200 | 300 | 470 | 600 | 1000 |
 |---|---|---|---|---|---|---|---|---|---|
-| 90% CL | 1.03e-6 | 4.48e-7 | 3.09e-7 | 2.48e-7 | **2.43e-7** | 4.07e-7 | 9.30e-7 | 1.63e-6 | 6.22e-6 |
-| 95% CL | 1.06e-6 | 4.63e-7 | 3.22e-7 | 2.60e-7 | **2.61e-7** | 4.54e-7 | 1.01e-6 | 1.78e-6 | 6.77e-6 |
+| 90% CL | 1.33e-6 | 6.12e-7 | 4.47e-7 | **3.88e-7** | 5.36e-7 | 7.79e-7 | 1.83e-6 | 2.82e-6 | 9.82e-6 |
+| 95% CL | 1.36e-6 | 6.27e-7 | 4.60e-7 | **4.03e-7** | 5.70e-7 | 8.33e-7 | 1.94e-6 | 3.00e-6 | 1.06e-5 |
 
-The MiniBooNE energy-spectrum benchmark (470 MeV, $1.25\times10^{-6}$) is
-**excluded**; the angular-fit benchmark (80 MeV, $1.7\times10^{-7}$) is not.
+**Neither MiniBooNE benchmark is excluded.** The 90% CL limit at 470 MeV is
+$1.8\times10^{-6}$, above the $1.25\times10^{-6}$ of the energy-spectrum fit.
 
-**The single-HNL model cannot explain the excess.** Not because it is too small
-— because the *shape* is wrong. It buys only $\Delta\chi^2 \approx 1$ against a
-$2.3\sigma$ excess.
+**The single-HNL model fits the excess reasonably well**, once the decay angle is
+right: $\Delta\chi^2 \approx 5.6$ at $m_N = 80$ MeV (about $2.4\sigma$), and
+between 4.8 and 7.7 across 20–200 MeV, against data departing from prediction at
+$2.3\sigma$.
 
-**A second heavy state fixes the shape.** With $\nu_\mu \to N_5 \to N_4\gamma$
-and a splitting $\Delta = (m_5-m_4)/m_4 = 0.2$, the photon is 3.3× softer and the
-preference rises to $\Delta\chi^2 \approx 7$ ($2.6\sigma$).
+**A second heavy state does modestly better.** With $\nu_\mu \to N_5 \to N_4\gamma$
+and $\Delta = (m_5-m_4)/m_4 = 0.2$ the photon is 3.3× softer again, and the
+preference rises to $\Delta\chi^2 \approx 7$–$8$.
+
+> **Correction.** An earlier version of this document reported the 470 MeV
+> benchmark as excluded and the single-HNL preference as $\Delta\chi^2 \approx 1$.
+> Both were artefacts of a mirrored photon angular distribution in DarkNews'
+> decay sampler, described in §4. Correcting it softens the photons by a factor
+> of two, roughly doubles the limits, and substantially improves the 3+1 fit.
 
 ![Exclusion plane](figures/final_exclusion_plane.png)
 
@@ -207,19 +214,37 @@ argument is the daughter's angle. Two callers disagree:
   $\cos\theta_\gamma = -\cos\theta_{\rm daughter}$, this evaluates the rate
   with the asymmetry reversed.
 
-Generated events follow the sampler, so they carry the convention the analytic
-formula was derived for, and the simulated distribution reproduces the predicted
-slope to 3% (+1.03 against +1.00). The mismatch is **harmless in this analysis**
-because SIREN applies `FinalStateProbability` to the physical *and* the
-generation probability with the same interaction collection, so the angular
-factor cancels in the ratio. It would bite anyone using `DifferentialDecayWidth`
-directly for reweighting.
+**Which one is right** was settled by an independent calculation rather than by
+reading either caller. `scripts/derive_dipole_width.py` builds the amplitude from
+explicit Weyl-basis gamma matrices and helicity spinors, validated against
+$\sum_s u\bar u = p\!\!/+m$ and an independent trace evaluation (agreeing to
+$5\times10^{-16}$). The result is
 
-Had the sign gone the other way it would have mattered a great deal — mirroring
-it drops the mean lab photon energy from 620 to 304 MeV at $m_N = 80$ MeV and
-raises the preference from $\Delta\chi^2 = 1.2$ to 5.6, which is most of the
-gap this analysis attributes to the 3+2 model. That sensitivity is the reason
-the audit is worth running.
+$$\frac{d\Gamma}{d\cos\theta_\gamma} \propto 1 - h\cos\theta_\gamma
+\ \ (\text{Dirac}), \qquad \text{flat (Majorana)},$$
+
+and it reproduces DarkNews' own `diff_gamma_Ni_to_Nj_gamma` to $2\times10^{-16}$
+when that function is evaluated at $\cos\theta_\gamma$, while missing it by a
+factor of two at $\cos\theta_{\rm daughter}$. **So the rate is a function of the
+photon angle: `differential_width` is right and the sampler is wrong.**
+
+That means generated events carry the photon distribution *mirrored*.
+`bnb_dipole.events.fix_decay_angle` repairs it by reflecting
+$\cos\theta^*$ about the parent direction — exact, since the two conventions
+differ by precisely that reflection, so no reweighting and no re-simulation are
+needed.
+
+It matters a great deal. Mirroring drops the mean lab photon energy from 620 to
+304 MeV at $m_N = 80$ MeV, roughly doubles the limits, and raises the 3+1
+preference from $\Delta\chi^2 = 1.2$ to 5.6. Every number in this document is
+post-correction.
+
+The same derivation puts the **normalisation** on record: for the Lagrangian
+above, $\Gamma_{\rm Dirac} = d^2m^3(1-r^2)^3/(4\pi)$, which is the value
+`nu-dipole` and the dipole-portal literature quote. DarkNews' *Dirac* width is
+half of it and its *Majorana* width equals it, so the two differ over which HNL
+type carries the literature normalisation, not over the factor-of-two ratio
+between them, which both get right.
 
 ### The decay width convention
 
@@ -297,25 +322,26 @@ a generous range.
 
 ![1g0p spectrum](figures/10_uboone_1g0p_spectrum.png)
 
-### Why a 2σ excess gives only a ~1σ preference
+### How well the dipole fits the excess
 
 This is a statement about **shape**, not size.
 
-![Shape mismatch](figures/15_shape_mismatch.png)
+![Shape comparison](figures/15_shape_comparison.png)
 
 The excess is concentrated at low energy — **48 of the 83 excess events sit in the
-single 150–250 MeV bin**, at $2.8\sigma$. A dipole-portal HNL cannot put photons
-there: in $N\to\nu\gamma$ the photon carries roughly half the HNL energy, and the
-HNL inherits a BNB spectrum peaking near 700 MeV, so the signal peaks several
-hundred MeV *above* the excess with a long tail beyond it.
+single 150–250 MeV bin**, at $2.8\sigma$. Whether $N\to\nu\gamma$ can put photons
+there depends entirely on the rest-frame decay angle, because
+$E_\gamma^{\rm lab} = \gamma E^*(1+\beta\cos\theta^*)$.
 
-Turning the signal on buys little at low energy and costs immediately at high
-energy. At $m_N = 80$ MeV the best fit improves $\chi^2$ by 1.2; the 470 MeV
-benchmark makes it *worse* by 6.7, which is why it is excluded.
+With the angle correct (§4), it can. The best fit improves $\chi^2$ by 5.6 at
+$m_N = 80$ MeV — about $2.4\sigma$ — and by 4.8–7.7 across 20–200 MeV.
 
-**The corollary matters:** the exclusion is strong precisely *because* the fit is
-indifferent. The limit is set by the bins above 400 MeV where data and prediction
-agree.
+Two things follow. The limits are **weaker than a null result would give**,
+because the fit tolerates a good deal of signal before degrading. And a preferred
+signal is not a discovery: this is a local significance at fixed mass with no
+penalty for the scan, and the collaboration finds no simple explanation for the
+excess, with out-of-FV and NC $\pi^0$ mismodelling fitting the shape at least as
+well.
 
 ![Signal vs excess](figures/13_signal_vs_excess.png)
 
@@ -379,14 +405,20 @@ forward handle survives.
 
 | | 3+1 | 3+2, Δ=0.2 |
 |---|---|---|
-| median $E_\gamma$ at $m_4 = 80$ MeV | 573 MeV | **181 MeV** |
-| best $\Delta\chi^2$ over background | 0.5–2.0 (≈1σ) | **5.8–7.3 (≈2.6σ)** |
-| best-fit signal | 21 events | 86 events |
-| 95% CL limit at $m_4 = 80$ MeV | 3.2e-7 | 1.0e-6 |
+| best $\Delta\chi^2$ over background | 2.0–7.7 | **6.7–8.0** |
+| 90% CL limit at $m_4 = 80$ MeV | 4.5e-7 | 1.2e-6 |
+| 90% CL limit at $m_4 = 470$ MeV | 1.8e-6 | 4.8e-6 |
+
+Both models prefer a signal; the 3+2 margin is real but modest, and widest at
+the top of the mass range where the 3+1 photon is hardest and the splitting
+helps most. An earlier version of this document reported a far larger gap, but
+that rested on 3+1 photons that were twice too hard because of the decay-angle
+bug in §4 — correcting it improved the 3+1 fit and closed most of the gap.
 
 **The cost is lifetime.** The width carries $(1-r^2)^3 = 0.0285$, so the $N_5$
 lives ~20× longer at the same coupling and fewer decay inside the TPC. That is
-why the limits weaken by a factor of a few even as the fit improves.
+why the limits sit a factor of a few above the 3+1 ones even as the fit improves
+slightly.
 
 ![3+2 exclusion](figures/three_plus_two/09_exclusion_comparison.png)
 
