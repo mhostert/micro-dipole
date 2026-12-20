@@ -13,7 +13,6 @@ Dutta, Goswami, Karthikeyan and Kelly, JHEP 05 (2025) 240, arXiv:2501.09840.
 
 from . import (  # noqa: F401
     analysis,
-    compat,
     constants,
     events,
     flux,
@@ -30,7 +29,7 @@ from .model import BENCHMARKS, DipoleModel  # noqa: F401
 
 __version__ = "0.1.0"
 __all__ = [
-    "analysis", "compat", "constants", "events", "flux", "geometry", "hepdata",
+    "analysis", "constants", "events", "flux", "geometry", "hepdata",
     "model", "plotting", "response", "reweight", "simulate", "stats",
     "DipoleModel", "BENCHMARKS",
 ]

@@ -26,16 +26,26 @@ from __future__ import annotations
 # ---------------------------------------------------------------------------
 # Beamline layout
 # ---------------------------------------------------------------------------
-# Longitudinal axis: z points along the beam.  The origin of the SIREN detector
-# model is placed at the centre of the MicroBooNE active TPC, so the BNB target
-# sits at negative z.
+# The geometry is SIREN's SBN composite, ``load_detector("SBN",
+# detector="MicroBooNE")``: the G4BNB beamline (BooNE_50m.gdml), the Fermilab
+# site geology and the uboonecode production geometry.  The numbers below are
+# read off that model and are used for plots, region labels and cross-checks.
+# The simulation itself uses the SIREN model, not these constants.
+#
+# Detector coordinates: origin at the centre of ``volTPCActive``, z along the
+# beam.  The BNB frame of G4BNB has its origin 468.55 m upstream.
 
-TARGET_TO_UBOONE = 470.0
-"""Distance from the BNB beryllium target to MicroBooNE [m], [Dutta25] Tab. 1.
+TARGET_TO_UBOONE = 468.55
+"""Distance from the BNB frame origin to the MicroBooNE TPC centre [m].
 
-The MicroBooNE collaboration more often quotes 468.5 m; 470 m is used here so
-that the geometry matches the reference we are reproducing.
+MICROBOONE-NOTE-1031 quotes 468.5 m.  [Dutta25] uses the rounded 470 m.
 """
+
+TARGET_CENTER_Z_BNB = 0.3905
+"""z of the centre of the beryllium target in the BNB frame [m]."""
+
+BNB_ORIGIN_IN_DETECTOR = (-0.023, -0.019, -468.548525)
+"""BNB frame origin in detector coordinates [m]."""
 
 DECAY_PIPE_LENGTH = 50.0
 """Length of the air-filled BNB decay region [m], [BNB09]."""
@@ -43,42 +53,52 @@ DECAY_PIPE_LENGTH = 50.0
 DECAY_PIPE_RADIUS = 0.9144
 """Radius of the BNB decay pipe [m] (3 ft), [BNB09]."""
 
-DUMP_LENGTH = 4.21
-"""Longitudinal depth of the BNB iron absorber [m], [Dutta25] Sec. II."""
+DUMP_Z_BNB = (50.27, 55.48)
+"""z range of the 50 m absorber enclosure in the BNB frame [m].
 
-DUMP_WIDTH = 4.0
-"""Transverse size of the BNB iron absorber [m], [Dutta25] Sec. II."""
-
-DUMP_Z_START = -TARGET_TO_UBOONE + DECAY_PIPE_LENGTH
-"""Upstream face of the dump, in detector coordinates [m] (= -420 m)."""
-
-DUMP_Z_END = DUMP_Z_START + DUMP_LENGTH
-"""Downstream face of the dump, in detector coordinates [m] (= -415.79 m)."""
-
-# ---------------------------------------------------------------------------
-# Material densities
-# ---------------------------------------------------------------------------
-DENSITY_IRON = 7.874
-"""Density of the iron absorber [g/cm^3]."""
-
-DENSITY_DIRT = 2.9
-"""Density of the dirt/rock along the beamline [g/cm^3].
-
-This is the value used by SIREN's own ``ROCK`` medium in its MiniBooNE detector
-model, which makes the dirt contribution here directly comparable with SIREN's
-shipped BNB example.  Fermilab surface soil is lighter (~2.0 g/cm^3); the dirt
-event rate scales close to linearly with this number, so it is exposed as a
-parameter of :func:`bnb_dipole.geometry.build_detector_model`.
+On axis: 2.64 m steel, 0.92 m concrete, 0.05 m steel, 0.16 m air, 0.66 m steel,
+then 0.59 m concrete, 3.35 m of steel in total.
 """
 
-DENSITY_LAR = 1.3836
-"""Density of liquid argon at MicroBooNE cryostat conditions [g/cm^3]."""
+DUMP_HALF_WIDTH = 2.16
+"""Transverse half-width of the absorber enclosure, concrete included [m].
 
-DENSITY_AIR = 1.225e-3
+The steel core is 3.05 m x 3.05 m.
+"""
+
+DUMP_STEEL_LENGTH = 3.35
+"""On-axis depth of steel in the 50 m absorber [m]."""
+
+DUMP_Z_START = DUMP_Z_BNB[0] + BNB_ORIGIN_IN_DETECTOR[2]
+"""Upstream face of the absorber in detector coordinates [m] (-418.28 m)."""
+
+DUMP_Z_END = DUMP_Z_BNB[1] + BNB_ORIGIN_IN_DETECTOR[2]
+"""Downstream face of the absorber in detector coordinates [m] (-413.07 m)."""
+
+# ---------------------------------------------------------------------------
+# Material densities, as set in the SIREN SBN geometry
+# ---------------------------------------------------------------------------
+DENSITY_IRON = 7.86
+"""Density of the absorber steel [g/cm^3]."""
+
+DENSITY_DIRT = 1.9
+"""Density of the glacial till between the absorber and LArTF [g/cm^3].
+
+The last 15 m before the LArTF enclosure is MicroBooNE's own ``Dirt`` at
+1.7 g/cm^3.  Earlier versions of this analysis used 2.9 g/cm^3.
+"""
+
+DENSITY_LAR = 1.4
+"""Density of liquid argon in the uboonecode geometry [g/cm^3]."""
+
+DENSITY_AIR = 1.205e-3
 """Density of air [g/cm^3]."""
 
-DENSITY_STEEL = 7.85
+DENSITY_STEEL = 7.93
 """Density of the cryostat steel [g/cm^3]."""
+
+PROTON_VISIBILITY_THRESHOLD = 0.035
+"""Proton kinetic energy above which an event is not 0p [GeV], [uB26]."""
 
 # ---------------------------------------------------------------------------
 # MicroBooNE detector
@@ -125,7 +145,7 @@ POT_DUTTA25 = 6.6e20
 # ---------------------------------------------------------------------------
 # BNB flux
 # ---------------------------------------------------------------------------
-FLUX_REFERENCE_DISTANCE = 541.0
+FLUX_REFERENCE_DISTANCE = 541.34
 """Distance at which SIREN's tabulated BNB flux is normalised [m].
 
 SIREN ships the MiniBooNE BNB flux prediction [BNB09], whose integral over the
@@ -136,7 +156,7 @@ FHC muon-neutrino spectrum is 5.19e-10 nu/cm^2/POT at the MiniBooNE detector,
 FLUX_SCALE_TO_UBOONE = (FLUX_REFERENCE_DISTANCE / TARGET_TO_UBOONE) ** 2
 """Geometric 1/r^2 rescaling of the BNB flux from MiniBooNE to MicroBooNE.
 
-Equals 1.326.  This is a point-source approximation: the BNB neutrinos are
+Equals 1.335.  This is a point-source approximation: the BNB neutrinos are
 produced along a 50 m decay pipe rather than at a point, so the true ratio is
 slightly smaller.
 """

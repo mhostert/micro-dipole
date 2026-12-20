@@ -1,50 +1,35 @@
-"""Audit the N -> nu gamma decay rate: normalisation, angle, Dirac vs Majorana.
+"""Audit the N -> nu gamma decay: normalisation, angle, Dirac vs Majorana.
 
-Factors of two and sign conventions are the classic way to get a dipole-portal
-analysis quietly wrong, so this checks every layer that the event rate passes
-through, and states which convention each one uses.
+Factors of two and sign conventions are the usual way to get a dipole-portal
+rate wrong, so this checks each layer the event rate passes through, against
+DarkNews 1.1 and against the generated events.
 
 What is checked
 ---------------
 1. **Internal consistency of DarkNews.**  ``diff_gamma_Ni_to_Nj_gamma``
-   integrated over ``cos(theta)`` must equal ``gamma_Ni_to_Nj_gamma``, for both
-   HNL types and both helicities.
-2. **Dirac vs Majorana.**  The Majorana width must be exactly twice the Dirac
-   one -- a Majorana N decays to both ``nu gamma`` and ``nubar gamma`` -- and the
-   Majorana angular distribution must be flat, the two opposite asymmetries
-   cancelling.
-3. **Upscattering.**  The production cross section must *not* differ between the
-   two, so that the whole Dirac/Majorana difference sits in the decay.
-4. **Which angle ``cost`` is.**  See below.
-5. **The literature.**  ``Gamma = d^2 m^3 / (4 pi)`` as used by
-   ``nu-dipole`` (Vergani et al., PRD 104 (2021) 095005) equals DarkNews'
-   *Majorana* width, i.e. twice its Dirac one.
+   integrated over ``cos(theta)`` equals ``gamma_Ni_to_Nj_gamma``, for both HNL
+   types and both helicities.
+2. **Dirac vs Majorana.**  The Majorana width is twice the Dirac one, and the
+   Majorana angular distribution is flat.
+3. **Upscattering.**  The production cross section does not depend on the HNL
+   type, so the whole Dirac/Majorana difference sits in the decay.
+4. **The literature.**  ``Gamma = d^2 m^3 / (4 pi)``, as used by ``nu-dipole``
+   (Vergani et al., PRD 104 (2021) 095005), equals the DarkNews *Dirac* width.
+   Releases before 1.0 had half of it.
+5. **The angle.**  ``diff_gamma_Ni_to_Nj_gamma(cost, ...)`` takes the cosine of
+   the *daughter neutrino*, and goes as ``1 + h cost``.  In the photon angle
+   that is ``1 - h cos(theta_gamma)``.  ``scripts/derive_dipole_width.py``
+   reproduces it from explicit spinors.
+6. **The events** (``--events``).  The simulated photons follow
+   ``1 - 2 h_N cos(theta*_gamma)`` in the HNL rest frame, with ``h_N = +1/2``
+   for the helicity-flipped HNL that the dipole operator mostly produces.
 
-The ``cost`` convention
------------------------
-``diff_gamma_Ni_to_Nj_gamma(cost, ...)`` is documented as
-``Ni(k) -> Nj(k1) gamma(k2)`` and its angular term is ``h * cost * k1CM``, built
-from the momentum of **k1, the daughter**.  So ``cost`` is the daughter's polar
-angle.  Two callers disagree about that:
-
-* ``integrands.py`` samples ``cost`` as "angle between nu_daughter and z axis",
-  and ``phase_space.two_body_decay`` then builds the photon back-to-back with it.
-  This matches the function's own definition.
-* ``processes.py::FermionSinglePhotonDecay.differential_width`` boosts the
-  **photon** into the parent rest frame and passes *its* cosine.  In a two-body
-  decay ``cos(theta_photon) = -cos(theta_daughter)``, so this evaluates the rate
-  with the wrong sign of the asymmetry.
-
-Generated events follow the sampler, so they carry the convention the analytic
-formula was derived for.  The mismatch is harmless in SIREN because
-``ProcessWeighter`` applies ``FinalStateProbability`` to the physical *and* the
-generation probability with the same interaction collection, so the angular
-factor cancels in the ratio.  It would bite anyone using
-``DifferentialDecayWidth`` directly for reweighting.
-
-The sign is not academic: mirroring it changes the mean lab photon energy by a
-factor of two, because ``E_gamma^lab = gamma E* (1 + beta cos(theta*))``.
-``--impact`` quantifies what that would do to the fit.
+Why the sign matters
+--------------------
+``E_gamma^lab = gamma E* (1 + beta cos(theta*))``.  The dipole operator flips
+chirality, so the upscattered HNL is right-handed and its photon goes
+backward in the rest frame.  The lab spectrum is then ``dN/dE ~ 1 - E/E_N``,
+with mean ``E_N / 3``.  The mirrored distribution would give ``2 E_N / 3``.
 """
 
 from __future__ import annotations
@@ -72,13 +57,10 @@ def check(name, ours, expected, tol=1e-6):
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--impact", action="store_true",
-                        help="also quantify what mirroring the angle would do")
+    parser.add_argument("--events", action="store_true",
+                        help="also test the simulated events (needs data/sim)")
     args = parser.parse_args()
 
-    from bnb_dipole.compat import patch_darknews_interpolation
-
-    patch_darknews_interpolation()
     from DarkNews import decay_rates as dr
 
     ok = True
@@ -112,22 +94,18 @@ def main() -> int:
         dirac = dr.diff_gamma_Ni_to_Nj_gamma(cos, vertex_ij=D_TEST, mi=M_TEST,
                                              mj=0.0, HNLtype="dirac", h=h)
         slope = np.polyfit(cos, dirac / dirac.mean(), 1)[0]
-        ok &= check(f"Dirac h={h:+d}: slope of the normalised distribution",
-                    float(slope), -float(h), tol=1e-6)
+        ok &= check(f"Dirac h={h:+d}: slope in cos(theta_daughter)",
+                    float(slope), float(h), tol=1e-6)
     print()
 
-    # -- 5 -------------------------------------------------------------
-    print("5. Convention used by the literature")
+    # -- 4 -------------------------------------------------------------
+    print("4. Convention used by the literature")
     nu_dipole = D_TEST**2 * M_TEST**3 / (4 * np.pi)
-    print(f"       DarkNews Dirac     Gamma = d^2 m^3 / (8 pi) = {widths['dirac']:.6e}")
-    print(f"       DarkNews Majorana  Gamma = d^2 m^3 / (4 pi) = {widths['majorana']:.6e}")
+    print(f"       DarkNews Dirac     Gamma = d^2 m^3 / (4 pi) = {widths['dirac']:.6e}")
+    print(f"       DarkNews Majorana  Gamma = d^2 m^3 / (2 pi) = {widths['majorana']:.6e}")
     print(f"       nu-dipole          Gamma = d^2 m^3 / (4 pi) = {nu_dipole:.6e}")
-    ok &= check("nu-dipole matches the DarkNews *Majorana* width",
-                nu_dipole, widths["majorana"])
-    print("       -> the MiniBooNE and MINERvA contours drawn on the exclusion")
-    print("          plane assume the Majorana normalisation.  bnb_dipole runs")
-    print("          Dirac by default; bnb_dipole.limits draws its lifetime")
-    print("          contours with hnl_type='majorana' to match the reference.")
+    ok &= check("nu-dipole matches the DarkNews Dirac width",
+                nu_dipole, widths["dirac"])
     print()
 
     # -- 3 -------------------------------------------------------------
@@ -152,85 +130,54 @@ def main() -> int:
         print("       (skipped: could not run the sub-process check)")
     print()
 
-    if args.impact:
-        print("6. What the angular sign is worth")
-        impact()
+    if args.events:
+        print("6. The simulated events")
+        ok &= events_check()
 
     print("PASS" if ok else "FAIL")
     return 0 if ok else 1
 
 
-def impact() -> None:
-    """Mirror cos(theta*) in the simulated events and refit."""
+def events_check() -> bool:
+    """Rest-frame photon angle and lab energy of the simulated events."""
 
     import json
 
-    from bnb_dipole import analysis, hepdata, stats
-    from bnb_dipole.geometry import BNBGeometry
-    from bnb_dipole.model import DipoleModel
-    from bnb_dipole.response import default_response
+    from bnb_dipole import analysis
 
-    manifest_path = os.path.join(REPO, "data/sim/scan_manifest_dirac.json")
+    manifest_path = os.path.join(REPO, "data/sim/v3/scan_manifest_dirac.json")
     if not os.path.exists(manifest_path):
         print("       (skipped: no simulation manifest)")
-        return
+        return True
     with open(manifest_path) as handle:
         manifest = json.load(handle)
 
-    search = hepdata.photon_search(binning="fine")
-    fit = stats.build_fit(search["spectrum"], search["covariance_constrained"],
-                          background_column=search["background_column"])
-    response = default_response(efficiency=search["efficiency"])
-    edges = search["spectrum"].edges
-    grid = np.geomspace(3e-9, 3e-5, 60)
-
-    print(f"       {'m_N':>6}  {'convention':>24}  {'<E_gam>':>10}  "
-          f"{'Delta chi2':>10}  {'95% limit':>11}")
-    for key in ("0.08", "0.2", "0.47"):
-        if key not in manifest:
-            continue
+    ok = True
+    print(f"       {'m_N':>6} {'h_N':>5} {'N':>7} {'<cos*>':>8} {'expect':>8} "
+          f"{'pull':>6} {'<E_gam/E_N>':>12} {'expect':>8}")
+    for key in sorted(manifest, key=float):
         record = manifest[key]
-        reference = DipoleModel(record["m4"], record["d_ref"])
         events = analysis.load_mass_point(
-            {k: os.path.join(REPO, v) for k, v in record["stems"].items()},
-            reference, geometry=BNBGeometry())
-        for label, sample in (("as simulated", events),
-                              ("angle mirrored", mirror_photon(events, record["m4"]))):
-            fiducial = sample.fiducial()
-            mean = np.average(fiducial.photon_energy_mev, weights=fiducial.weight)
-            result = analysis.limit_for_mass(sample, reference, fit, response,
-                                             edges, grid, cl=0.95)
-            print(f"       {record['m4']*1e3:6.0f}  {label:>24}  {mean:7.1f} MeV  "
-                  f"{fit.chi2_null - result.best_chi2:10.2f}  "
-                  f"{result.upper_limit:11.3e}")
+            [os.path.join(REPO, v) for v in record["stems"]])
+        for h in (0.5, -0.5):
+            sel = events.select(events.hnl_helicity == h)
+            if len(sel) < 200:
+                continue
+            # Unweighted: the event weights do not depend on the decay angle,
+            # and the selection (decay inside the TPC) does not either.
+            cos = sel.photon_costheta_rest
+            mean, err = cos.mean(), cos.std() / np.sqrt(len(cos))
+            expected = -2.0 * h / 3.0
+            pull = (mean - expected) / err
+            beta = sel.hnl_beta
+            frac = sel.photon_energy / sel.hnl_energy
+            frac_expected = np.mean(0.5 * (1.0 + beta * expected))
+            ok &= abs(pull) < 4.0
+            print(f"       {record['m4']*1e3:6.0f} {h:+5.1f} {len(sel):7d} "
+                  f"{mean:8.4f} {expected:8.4f} {pull:+6.2f} "
+                  f"{frac.mean():12.4f} {frac_expected:8.4f}")
     print()
-
-
-def mirror_photon(events, mass):
-    """The same events with ``cos(theta*) -> -cos(theta*)`` in the N rest frame.
-
-    Exact rather than a reweighting: the photon is rebuilt, so no statistics are
-    lost and the endpoint where one convention vanishes causes no trouble.
-    """
-
-    P_N, P_g = events.hnl_p4, events.photon_p4
-    energy, momentum = P_N[:, 0], P_N[:, 1:]
-    magnitude = np.linalg.norm(momentum, axis=1)
-    beta, gamma = magnitude / energy, energy / mass
-    direction = momentum / magnitude[:, None]
-
-    parallel = np.sum(P_g[:, 1:] * direction, axis=1)
-    perpendicular = P_g[:, 1:] - parallel[:, None] * direction
-    energy_cm = gamma * (P_g[:, 0] - beta * parallel)
-    parallel_cm = -gamma * (parallel - beta * P_g[:, 0])       # the mirror
-
-    energy_lab = gamma * (energy_cm + beta * parallel_cm)
-    parallel_lab = gamma * (parallel_cm + beta * energy_cm)
-
-    mirrored = events.select(np.ones(len(events), dtype=bool))
-    mirrored.photon_p4 = np.column_stack(
-        [energy_lab, parallel_lab[:, None] * direction + perpendicular])
-    return mirrored
+    return ok
 
 
 if __name__ == "__main__":

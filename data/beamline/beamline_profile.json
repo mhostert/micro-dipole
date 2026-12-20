@@ -1,0 +1,432 @@
+{
+ "step": 0.01,
+ "segments": [
+  {
+   "z0": -473.158,
+   "z1": -472.998,
+   "sector": "CVBD",
+   "material": "AIRMATERIAL",
+   "density": 0.00120479
+  },
+  {
+   "z0": -472.998,
+   "z1": -472.898,
+   "sector": "CAVI",
+   "material": "AIRMATERIAL",
+   "density": 0.00120479
+  },
+  {
+   "z0": -472.898,
+   "z1": -471.618,
+   "sector": "PIRD",
+   "material": "AIRMATERIAL",
+   "density": 0.00120479
+  },
+  {
+   "z0": -471.618,
+   "z1": -468.548,
+   "sector": "PICV",
+   "material": "AIRMATERIAL",
+   "density": 0.00120479
+  },
+  {
+   "z0": -468.548,
+   "z1": -468.468,
+   "sector": "HWL1",
+   "material": "ALUMINIUM",
+   "density": 2.7
+  },
+  {
+   "z0": -468.468,
+   "z1": -467.688,
+   "sector": "HRN1",
+   "material": "AIRMATERIAL",
+   "density": 0.00120479
+  },
+  {
+   "z0": -467.688,
+   "z1": -467.668,
+   "sector": "HWL1",
+   "material": "ALUMINIUM",
+   "density": 2.7
+  },
+  {
+   "z0": -467.668,
+   "z1": -467.008,
+   "sector": "PICV",
+   "material": "AIRMATERIAL",
+   "density": 0.00120479
+  },
+  {
+   "z0": -467.008,
+   "z1": -466.988,
+   "sector": "HWL1",
+   "material": "ALUMINIUM",
+   "density": 2.7
+  },
+  {
+   "z0": -466.988,
+   "z1": -466.858,
+   "sector": "HRN1",
+   "material": "AIRMATERIAL",
+   "density": 0.00120479
+  },
+  {
+   "z0": -466.858,
+   "z1": -466.838,
+   "sector": "HWL1",
+   "material": "ALUMINIUM",
+   "density": 2.7
+  },
+  {
+   "z0": -466.838,
+   "z1": -466.548,
+   "sector": "PICV",
+   "material": "AIRMATERIAL",
+   "density": 0.00120479
+  },
+  {
+   "z0": -466.548,
+   "z1": -466.538,
+   "sector": "HDSK",
+   "material": "AIRMATERIAL",
+   "density": 0.00120479
+  },
+  {
+   "z0": -466.538,
+   "z1": -465.478,
+   "sector": "PICV",
+   "material": "AIRMATERIAL",
+   "density": 0.00120479
+  },
+  {
+   "z0": -465.478,
+   "z1": -463.338,
+   "sector": "PIFD",
+   "material": "AIRMATERIAL",
+   "density": 0.00120479
+  },
+  {
+   "z0": -463.338,
+   "z1": -463.238,
+   "sector": "CAVI",
+   "material": "AIRMATERIAL",
+   "density": 0.00120479
+  },
+  {
+   "z0": -463.238,
+   "z1": -462.658,
+   "sector": "CVFD",
+   "material": "AIRMATERIAL",
+   "density": 0.00120479
+  },
+  {
+   "z0": -462.658,
+   "z1": -458.898,
+   "sector": "DKTD",
+   "material": "AIRMATERIAL",
+   "density": 0.00120479
+  },
+  {
+   "z0": -458.898,
+   "z1": -455.138,
+   "sector": "DKTD_2",
+   "material": "AIRMATERIAL",
+   "density": 0.00120479
+  },
+  {
+   "z0": -455.138,
+   "z1": -451.378,
+   "sector": "DKTD_3",
+   "material": "AIRMATERIAL",
+   "density": 0.00120479
+  },
+  {
+   "z0": -451.378,
+   "z1": -447.618,
+   "sector": "DKTD_4",
+   "material": "AIRMATERIAL",
+   "density": 0.00120479
+  },
+  {
+   "z0": -447.618,
+   "z1": -443.858,
+   "sector": "DKTD_5",
+   "material": "AIRMATERIAL",
+   "density": 0.00120479
+  },
+  {
+   "z0": -443.858,
+   "z1": -443.228,
+   "sector": "HOL3",
+   "material": "AIRMATERIAL",
+   "density": 0.00120479
+  },
+  {
+   "z0": -443.228,
+   "z1": -439.038,
+   "sector": "IABV",
+   "material": "AIRMATERIAL",
+   "density": 0.00120479
+  },
+  {
+   "z0": -439.038,
+   "z1": -438.398,
+   "sector": "HOL2",
+   "material": "AIRMATERIAL",
+   "density": 0.00120479
+  },
+  {
+   "z0": -438.398,
+   "z1": -434.488,
+   "sector": "DKDV",
+   "material": "AIRMATERIAL",
+   "density": 0.00120479
+  },
+  {
+   "z0": -434.488,
+   "z1": -430.588,
+   "sector": "DKDV_2",
+   "material": "AIRMATERIAL",
+   "density": 0.00120479
+  },
+  {
+   "z0": -430.588,
+   "z1": -426.678,
+   "sector": "DKDV_3",
+   "material": "AIRMATERIAL",
+   "density": 0.00120479
+  },
+  {
+   "z0": -426.678,
+   "z1": -422.768,
+   "sector": "DKDV_4",
+   "material": "AIRMATERIAL",
+   "density": 0.00120479
+  },
+  {
+   "z0": -422.768,
+   "z1": -418.868,
+   "sector": "DKDV_5",
+   "material": "AIRMATERIAL",
+   "density": 0.00120479
+  },
+  {
+   "z0": -418.868,
+   "z1": -418.278,
+   "sector": "HOL1",
+   "material": "AIRMATERIAL",
+   "density": 0.00120479
+  },
+  {
+   "z0": -418.278,
+   "z1": -418.228,
+   "sector": "FABV",
+   "material": "AIRMATERIAL",
+   "density": 0.00120479
+  },
+  {
+   "z0": -418.228,
+   "z1": -415.588,
+   "sector": "FBL1",
+   "material": "STEEL",
+   "density": 7.86
+  },
+  {
+   "z0": -415.588,
+   "z1": -415.538,
+   "sector": "FABV",
+   "material": "AIRMATERIAL",
+   "density": 0.00120479
+  },
+  {
+   "z0": -415.538,
+   "z1": -414.628,
+   "sector": "FBCO",
+   "material": "Concrete",
+   "density": 2.1500001
+  },
+  {
+   "z0": -414.628,
+   "z1": -414.568,
+   "sector": "FBLU",
+   "material": "STEEL",
+   "density": 7.86
+  },
+  {
+   "z0": -414.568,
+   "z1": -414.408,
+   "sector": "FABV",
+   "material": "AIRMATERIAL",
+   "density": 0.00120479
+  },
+  {
+   "z0": -414.408,
+   "z1": -413.748,
+   "sector": "FBL2",
+   "material": "STEEL",
+   "density": 7.86
+  },
+  {
+   "z0": -413.748,
+   "z1": -413.658,
+   "sector": "FABV",
+   "material": "AIRMATERIAL",
+   "density": 0.00120479
+  },
+  {
+   "z0": -413.658,
+   "z1": -413.078,
+   "sector": "FABC",
+   "material": "Concrete",
+   "density": 2.1500001
+  },
+  {
+   "z0": -413.078,
+   "z1": -23.108,
+   "sector": "vol_glacial_till",
+   "material": "env_GlacialTill",
+   "density": 1.9
+  },
+  {
+   "z0": -23.108,
+   "z1": -7.918,
+   "sector": "volGround",
+   "material": "Dirt",
+   "density": 1.7
+  },
+  {
+   "z0": -7.918,
+   "z1": -7.868,
+   "sector": "volPolystyreneEnclosure",
+   "material": "Polystyrene",
+   "density": 1.06
+  },
+  {
+   "z0": -7.868,
+   "z1": -7.408,
+   "sector": "volConcreteEnclosure",
+   "material": "Concrete_3",
+   "density": 2.3
+  },
+  {
+   "z0": -7.408,
+   "z1": -6.108,
+   "sector": "volDetEnclosure",
+   "material": "Air_2",
+   "density": 0.001205
+  },
+  {
+   "z0": -6.108,
+   "z1": -6.088,
+   "sector": "volSteelVessel",
+   "material": "STEEL_STAINLESS_Fe7Cr2Ni",
+   "density": 7.93
+  },
+  {
+   "z0": -6.088,
+   "z1": -5.218,
+   "sector": "volCryostat",
+   "material": "LAr",
+   "density": 1.4
+  },
+  {
+   "z0": -5.218,
+   "z1": -5.208,
+   "sector": "volTPC",
+   "material": "LAr",
+   "density": 1.4
+  },
+  {
+   "z0": -5.208,
+   "z1": -5.198,
+   "sector": "volFieldCageTubeBack_2",
+   "material": "STEEL_STAINLESS_Fe7Cr2Ni",
+   "density": 7.93
+  },
+  {
+   "z0": -5.198,
+   "z1": -5.188,
+   "sector": "volTPC",
+   "material": "LAr",
+   "density": 1.4
+  },
+  {
+   "z0": -5.188,
+   "z1": -5.178,
+   "sector": "volFieldCageTubeBack_2",
+   "material": "STEEL_STAINLESS_Fe7Cr2Ni",
+   "density": 7.93
+  },
+  {
+   "z0": -5.178,
+   "z1": 5.192,
+   "sector": "volTPCActive",
+   "material": "LAr",
+   "density": 1.4
+  },
+  {
+   "z0": 5.192,
+   "z1": 5.202,
+   "sector": "volFieldCageTubeFront_2",
+   "material": "STEEL_STAINLESS_Fe7Cr2Ni",
+   "density": 7.93
+  },
+  {
+   "z0": 5.202,
+   "z1": 5.232,
+   "sector": "volTPC",
+   "material": "LAr",
+   "density": 1.4
+  },
+  {
+   "z0": 5.232,
+   "z1": 6.102,
+   "sector": "volCryostat",
+   "material": "LAr",
+   "density": 1.4
+  },
+  {
+   "z0": 6.102,
+   "z1": 6.112,
+   "sector": "volSteelVessel",
+   "material": "STEEL_STAINLESS_Fe7Cr2Ni",
+   "density": 7.93
+  },
+  {
+   "z0": 6.112,
+   "z1": 7.422,
+   "sector": "volDetEnclosure",
+   "material": "Air_2",
+   "density": 0.001205
+  },
+  {
+   "z0": 7.422,
+   "z1": 7.882,
+   "sector": "volConcreteEnclosure",
+   "material": "Concrete_3",
+   "density": 2.3
+  },
+  {
+   "z0": 7.882,
+   "z1": 7.932,
+   "sector": "volPolystyreneEnclosure",
+   "material": "Polystyrene",
+   "density": 1.06
+  },
+  {
+   "z0": 7.932,
+   "z1": 23.122,
+   "sector": "volGround",
+   "material": "Dirt",
+   "density": 1.7
+  },
+  {
+   "z0": 23.122,
+   "z1": 25.002,
+   "sector": "vol_glacial_till",
+   "material": "env_GlacialTill",
+   "density": 1.9
+  }
+ ]
+}

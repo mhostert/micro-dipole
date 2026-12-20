@@ -1,7 +1,7 @@
 """Tie the simulation, the detector response and the MicroBooNE data together.
 
-The entry points are :func:`load_mass_point`, which turns a pair of SIREN runs
-into one combined event sample, :func:`predict`, which folds that sample
+The entry points are :func:`load_mass_point`, which pools the SIREN runs of one
+mass into one event sample, :func:`predict`, which folds that sample
 through the 1gamma0p selection at an arbitrary coupling, and
 :func:`limit_for_mass`, which scans the coupling to find the 90% CL upper
 limit.
@@ -15,145 +15,63 @@ import numpy as np
 from scipy import optimize, stats
 
 from . import constants as c
-from .events import EventSet, load
+from .events import EventSet, concatenate as _concatenate, load, read_meta
 from .geometry import BNBGeometry
 from .model import DipoleModel
 from .response import MicroBooNEResponse
 from .reweight import reweight
 from .stats import SpectrumFit
 
-#: Which run each production region is taken from.  See
-#: :func:`bnb_dipole.simulate.run_regions` for why this splicing is exact.
-REGION_SOURCE = {
-    "dirt": "full",
-    "pipe": "full",
-    "dump": "dump",
-    "detector": "detector",
-}
-
-
 def concatenate(sets: list[EventSet]) -> EventSet:
     """Concatenate event samples that describe disjoint physical processes."""
 
-    sets = [s for s in sets if len(s) > 0]
-    if not sets:
-        raise ValueError("nothing to concatenate")
-
-    def cat(attr):
-        return np.concatenate([getattr(s, attr) for s in sets], axis=0)
-
-    # The survival correction is all-or-nothing: mixing corrected and
-    # uncorrected samples would be silently wrong, so refuse it.
-    applied = {s.survival_applied for s in sets}
-    if len(applied) > 1:
-        raise ValueError(
-            "cannot concatenate survival-corrected and uncorrected event sets"
-        )
-
-    return EventSet(
-        weight_siren=(cat("weight_siren")
-                      if all(s.weight_siren is not None for s in sets) else None),
-        survival_applied=applied.pop(),
-        weight=cat("weight"),
-        in_fiducial=cat("in_fiducial"),
-        region=cat("region"),
-        nu_energy=cat("nu_energy"),
-        up_vertex=cat("up_vertex"),
-        decay_vertex=cat("decay_vertex"),
-        hnl_p4=cat("hnl_p4"),
-        photon_p4=cat("photon_p4"),
-        target=cat("target"),
-        model_tag=sets[0].model_tag,
-        n_generated=sum(s.n_generated for s in sets),
-    )
+    return _concatenate(sets)
 
 
-def load_mass_point(stems: dict, reference: DipoleModel,
-                    geometry: BNBGeometry | None = None,
-                    model_tag: str = "") -> EventSet:
-    """Combine the region-isolating runs of one mass point into one sample.
+def load_mass_point(stems, reference=None, geometry: BNBGeometry | None = None,
+                    model_tag: str = "", flux_model="default") -> EventSet:
+    """Pool the SIREN runs of one mass point into one sample.
 
-    Each production region is taken from the run that samples it best: the
-    dirt from the full geometry, the dump from the dirt-free geometry and the
-    detector from the geometry with neither.  The regions are disjoint, so the
-    combined sample is their concatenation and the weights need no rescaling.
-
-    ``reference`` is the model that was simulated; it is needed to apply the
-    HNL survival correction that SIREN's weight omits (see
-    :mod:`bnb_dipole.events`).
-
-    Falls back gracefully: any region whose dedicated run is missing from
-    ``stems`` is taken from the full-geometry run instead.
+    ``stems`` is a list of path stems, one per run.  The runs are independent
+    samples of the same model, with different seeds and neutrino cones, and
+    are pooled as described in :func:`bnb_dipole.events.load`.
     """
 
-    geometry = geometry or BNBGeometry()
-
-    variants = {
-        "full": geometry,
-        "dump": replace(geometry, include_dirt=False, include_dump=True),
-        "detector": replace(geometry, include_dirt=False, include_dump=False),
-    }
-
-    loaded = {
-        key: load(stems[key], geometry=variants[key], model=reference,
-                  model_tag=model_tag)
-        for key in variants
-        if key in stems
-    }
-    if "full" not in loaded:
-        raise KeyError("stems must contain at least the 'full' run")
-
-    pieces = []
-    for region, source in REGION_SOURCE.items():
-        events = loaded.get(source, loaded["full"])
-        mask = events.region == region
-        if np.any(mask):
-            pieces.append(events.select(mask))
-
-    return concatenate(pieces)
+    return load(stems, geometry=geometry, model=reference, model_tag=model_tag,
+                flux_model=flux_model)
 
 
-def region_consistency(stems: dict, reference: DipoleModel,
-                       geometry: BNBGeometry | None = None,
-                       pot: float = c.POT_PHOTON_SEARCH) -> dict:
-    """Compare each region's rate between its dedicated run and the full run.
+def seed_consistency(stems, pot: float = c.POT_PHOTON_SEARCH) -> list:
+    """Rate and Monte Carlo error of each run, by production region.
 
-    The full-geometry run measures all three regions at once, with far poorer
-    precision for the dump and the detector.  Agreement within its (large)
-    Monte Carlo uncertainty is the check that justifies splicing the dedicated
-    runs together.  Returns, per region, the rate and MC error from each run.
+    The runs are independent.  Runs with the same cone should scatter by their
+    errors.  A wider cone gives a larger rate, since it holds more neutrinos.
     """
 
-    geometry = geometry or BNBGeometry()
-    variants = {
-        "full": geometry,
-        "dump": replace(geometry, include_dirt=False, include_dump=True),
-        "detector": replace(geometry, include_dirt=False, include_dump=False),
-    }
-    loaded = {
-        key: load(stems[key], geometry=variants[key], model=reference)
-        for key in variants
-        if key in stems
-    }
-
-    def summarise(events, region):
-        mask = (events.region == region) & events.in_fiducial
-        w = events.weight[mask]
-        return {
-            "rate": float(w.sum() * pot),
-            "error": float(np.sqrt(np.sum(w**2)) * pot),
-            "n_events": int(mask.sum()),
-        }
-
-    out = {}
-    for region, source in REGION_SOURCE.items():
-        if region == "pipe":
-            continue
-        entry = {"full": summarise(loaded["full"], region)}
-        if source in loaded and source != "full":
-            entry["dedicated"] = summarise(loaded[source], region)
-        out[region] = entry
+    out = []
+    for stem in stems:
+        events = load(stem)
+        row_cone = read_meta(stem)["cone_angle"]
+        row = {"stem": stem, "n_events": len(events), "cone_angle": row_cone}
+        for region in ("detector", "dirt", "dump"):
+            sel = events.by_region(region)
+            row[region] = (sel.rate(pot), sel.rate_error(pot), len(sel))
+        out.append(row)
     return out
+
+
+def selection_weights(events: EventSet, reference, target,
+                      proton_veto: bool = True, warn: bool = False) -> np.ndarray:
+    """Event weights under ``target``, before the photon efficiency.
+
+    ``proton_veto`` removes upscattering in the argon with a proton above the
+    35 MeV visibility threshold, which the collaboration assigns to 1gammaNp.
+    """
+
+    weights = reweight(events, reference, target, warn=warn)
+    if proton_veto and events.recoil_pdg is not None:
+        weights = weights * ~events.visible_proton
+    return weights
 
 
 # ---------------------------------------------------------------------------
@@ -161,10 +79,12 @@ def region_consistency(stems: dict, reference: DipoleModel,
 # ---------------------------------------------------------------------------
 def predict(events: EventSet, reference: DipoleModel, target: DipoleModel,
             response: MicroBooNEResponse, edges: np.ndarray,
-            pot: float = c.POT_PHOTON_SEARCH, warn: bool = False) -> np.ndarray:
+            pot: float = c.POT_PHOTON_SEARCH, warn: bool = False,
+            proton_veto: bool = True) -> np.ndarray:
     """Selected counts per reconstructed-energy bin at coupling ``target``."""
 
-    weights = reweight(events, reference, target, warn=warn)
+    weights = selection_weights(events, reference, target, warn=warn,
+                                proton_veto=proton_veto)
     return response.energy_spectrum(events, edges, weights=weights, pot=pot)
 
 
@@ -174,7 +94,7 @@ def predict_by_region(events: EventSet, reference: DipoleModel,
                       warn: bool = False) -> dict:
     """The same prediction, split by production region."""
 
-    weights = reweight(events, reference, target, warn=warn)
+    weights = selection_weights(events, reference, target, warn=warn)
     out = {}
     for region in np.unique(events.region):
         mask = events.region == region
@@ -188,11 +108,37 @@ def predict_by_region(events: EventSet, reference: DipoleModel,
 
 def predict_angle(events: EventSet, reference: DipoleModel, target: DipoleModel,
                   response: MicroBooNEResponse, edges: np.ndarray,
-                  pot: float = c.POT_PHOTON_SEARCH, warn: bool = False) -> np.ndarray:
-    """Selected counts per reconstructed ``cos(theta)`` bin."""
+                  pot: float = c.POT_PHOTON_SEARCH, warn: bool = False,
+                  proton_veto: bool = True) -> np.ndarray:
+    """Selected 1gamma0p counts per reconstructed ``cos(theta)`` bin.
 
-    weights = reweight(events, reference, target, warn=warn)
+    The released angle spectrum holds showers of all energies.
+    """
+
+    weights = selection_weights(events, reference, target, warn=warn,
+                                proton_veto=proton_veto)
     return response.angle_spectrum(events, edges, weights=weights, pot=pot)
+
+
+def predict_inclusive(events: EventSet, reference: DipoleModel,
+                      target: DipoleModel, response: MicroBooNEResponse,
+                      edges: np.ndarray, pot: float = c.POT_PHOTON_SEARCH,
+                      warn: bool = False, proton_veto: bool = False) -> np.ndarray:
+    """Selected counts per reconstructed-energy bin of the inclusive sample.
+
+    The inclusive 1gammaXp sample keeps events with any number of protons, so
+    there is no proton veto.  ``proton_veto`` is accepted and ignored.
+    """
+
+    weights = selection_weights(events, reference, target, warn=warn,
+                                proton_veto=False)
+    return response.energy_spectrum(events, edges, weights=weights, pot=pot,
+                                    inclusive=True)
+
+
+PREDICTORS = {"energy": predict, "angle": predict_angle,
+              "inclusive": predict_inclusive}
+"""Spectrum predicted for each released observable."""
 
 
 def total_rate(events: EventSet, reference: DipoleModel, target: DipoleModel,
@@ -200,7 +146,7 @@ def total_rate(events: EventSet, reference: DipoleModel, target: DipoleModel,
                pot: float = c.POT_PHOTON_SEARCH, warn: bool = False) -> float:
     """Total signal counts, with or without the selection efficiency."""
 
-    weights = reweight(events, reference, target, warn=warn)
+    weights = selection_weights(events, reference, target, warn=warn)
     if response is None:
         return float(np.sum(weights) * pot)
     return response.selected_rate(events, weights=weights, pot=pot)
@@ -238,7 +184,9 @@ def limit_for_mass(events: EventSet, reference: DipoleModel,
                    fit: SpectrumFit, response: MicroBooNEResponse,
                    edges: np.ndarray, d_grid: np.ndarray,
                    pot: float = c.POT_PHOTON_SEARCH,
-                   cl: float = 0.90, cls=None) -> MassPointResult:
+                   cl: float = 0.90, cls=None, proton_veto: bool = True,
+                   hnl_type: str | None = None,
+                   observable: str = "energy") -> MassPointResult:
     """Scan the coupling at fixed mass and extract the upper limit.
 
     The limit is the smallest coupling above the best fit at which the
@@ -246,6 +194,11 @@ def limit_for_mass(events: EventSet, reference: DipoleModel,
     CL for one degree of freedom.  Scanning rather than assuming a ``d^4``
     scaling matters because the rate turns over once the HNL becomes short
     lived enough to decay before reaching the detector.
+
+    ``observable`` selects the spectrum that is fitted: the 1gamma0p shower
+    energy (``"energy"``), the 1gamma0p shower angle (``"angle"``), or the
+    shower energy of the inclusive 1gammaXp sample (``"inclusive"``).  ``fit``
+    and ``edges`` must belong to it.
 
     ``cls`` requests several confidence levels at once.  The cost of this
     function is the ``len(d_grid)`` calls to :func:`predict` that build the
@@ -258,14 +211,25 @@ def limit_for_mass(events: EventSet, reference: DipoleModel,
     """
 
     levels = tuple(dict.fromkeys((cl,) + tuple(cls or ())))
+    predict = PREDICTORS[observable]
+
+    def at(d):
+        """The model at coupling ``d``; ``hnl_type`` overrides the reference's.
+
+        A Majorana target with a Dirac reference doubles the width in the
+        reweighting.  Pair it with :func:`bnb_dipole.events.majorana_from_dirac`.
+        """
+
+        target = reference.rescaled(d)
+        return replace(target, hnl_type=hnl_type) if hnl_type else target
 
     d_grid = np.asarray(d_grid, dtype=float)
     rates = np.zeros_like(d_grid)
     chi2 = np.zeros_like(d_grid)
 
     for i, d in enumerate(d_grid):
-        target = reference.rescaled(d)
-        spectrum = predict(events, reference, target, response, edges, pot)
+        spectrum = predict(events, reference, at(d), response, edges, pot,
+                           proton_veto=proton_veto)
         rates[i] = spectrum.sum()
         chi2[i] = fit.chi2(spectrum)
 
@@ -283,9 +247,9 @@ def limit_for_mass(events: EventSet, reference: DipoleModel,
         for i in range(start, len(d_grid) - 1):
             if delta[i] <= 0 < delta[i + 1]:
                 def excess(log_d):
-                    target = reference.rescaled(np.exp(log_d))
-                    spectrum = predict(events, reference, target, response,
-                                       edges, pot)
+                    spectrum = predict(events, reference, at(np.exp(log_d)),
+                                       response, edges, pot,
+                                       proton_veto=proton_veto)
                     return fit.chi2(spectrum) - best_chi2 - threshold
 
                 return float(np.exp(optimize.brentq(

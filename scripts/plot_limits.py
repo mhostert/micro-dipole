@@ -23,13 +23,19 @@ from bnb_dipole import plotting as P
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 UBOONE_COLOR = "darkorange"
+SPECTRUM_LABELS = {"fine": r"$1\gamma0p$ energy", "coarse": r"$1\gamma0p$ energy, 7 bins",
+                   "angle": r"$1\gamma0p$ angle", "inclusive": r"$1\gamma Xp$ energy"}
 PREFERRED_COLOR = P.BLUE      # steelblue, the first entry of the shared palette
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--limits", default=os.path.join(REPO, "data/limits.json"))
-    parser.add_argument("--binning", default="fine", choices=["fine", "coarse"])
+    parser.add_argument("--binning", default="fine",
+                        choices=["fine", "coarse", "angle", "inclusive"])
+    parser.add_argument("--overlay", nargs="*", default=[],
+                        choices=["fine", "coarse", "angle", "inclusive"],
+                        help="other fitted spectra whose limit is drawn as a line")
     parser.add_argument("--cl", default="95", choices=["90", "95"])
     parser.add_argument("--outdir", default=os.path.join(REPO, "figures"))
     parser.add_argument("--name", default="final_exclusion_plane")
@@ -105,6 +111,15 @@ def main() -> int:
                     lw=1.2, ls=style, zorder=5,
                     label=f"{P.REGION_LABELS[region]} only")
 
+    overlays = []
+    for name, style in zip(args.overlay, ("--", ":", "-.")):
+        other = results["binnings"][name]
+        values = np.array(other[f"limit_{args.cl}"], dtype=float)
+        ok = np.isfinite(values)
+        line, = ax.plot(np.array(other["masses"])[ok] * 1e3, values[ok],
+                        color=UBOONE_COLOR, lw=1.4, ls=style, zorder=5)
+        overlays.append((line, SPECTRUM_LABELS[name]))
+
     # -- legends -----------------------------------------------------------
     mb_handles = [handles[k] for k in ("EnuQE", "CosTheta") if k in handles]
     mb_labels = [lab for k, lab in (("EnuQE", r"$E_\nu^{\rm QE}$"),
@@ -127,7 +142,8 @@ def main() -> int:
         ax.add_artist(leg_mv)
 
     main_handles = [uboone]
-    main_labels = [rf"excluded, {args.cl}\% CL"]
+    main_labels = [rf"excluded, {args.cl}\% CL"
+                   + (f" ({SPECTRUM_LABELS[args.binning]})" if overlays else "")]
     if preferred is not None:
         main_handles.append(preferred)
         main_labels.append(r"preferred, 68 / 95\% CL")
@@ -139,13 +155,16 @@ def main() -> int:
             proxy, = ax.plot([], [], color=P.ROLE_COLORS[region], lw=1.2, ls=style)
             main_handles.append(proxy)
             main_labels.append(f"{P.REGION_LABELS[region]} only")
-    loc = "upper left" if args.by_region else (0.03, 0.88)
+    for line, label in overlays:
+        main_handles.append(line)
+        main_labels.append(label)
+    loc = "upper left" if (args.by_region or overlays) else (0.03, 0.88)
     leg_main = ax.legend(main_handles, main_labels, loc=loc,
-                         bbox_to_anchor=(0.015, 0.995) if args.by_region else None,
+                         bbox_to_anchor=(0.015, 0.995) if (args.by_region or overlays) else None,
                          fontsize=8.5,
                          frameon=True, framealpha=0.85, edgecolor="none",
                          facecolor=P.SURFACE,
-                         title=r"This work, MicroBooNE $1\gamma0p$",
+                         title=r"This work, MicroBooNE $1\gamma$",
                          title_fontsize=8.5)
     leg_main._legend_box.align = "left"
 

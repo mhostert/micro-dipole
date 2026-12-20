@@ -1,24 +1,88 @@
 """Drive SIREN to simulate dipole-portal HNLs on the BNB at MicroBooNE.
 
-The whole beamline --- decay pipe, iron absorber, dirt and detector --- is a
-single SIREN detector model, so one injection run populates every production
-region at once and the relative normalisation between them is handled by
-SIREN's own weighting rather than by hand.  Events are labelled by production
-region afterwards (see :func:`bnb_dipole.events.load`).
+Geometry
+--------
+SIREN's SBN composite (:mod:`bnb_dipole.geometry`): the G4BNB beamline, the
+Fermilab site geology and the uboonecode MicroBooNE geometry.  One injection
+populates the absorber, the dirt and the detector with their true materials.
+
+Neutrino source
+---------------
+The neutrinos leave a point at the centre of the beryllium target, uniformly
+within a cone of half-angle ``cone_angle`` about the beam axis, with the
+MiniBooNE flux spectrum at every angle.  SIREN's
+``PointSourcePositionDistribution`` samples the upscattering vertex along each
+ray in proportion to the interaction depth, so the 1/r^2 dilution of the flux
+and the material each ray crosses follow from the geometry.
+
+The number of neutrinos in the cone per POT is
+
+.. math::  N_\\nu = \\Phi_{\\rm MB}\\, R_{\\rm MB}^2\\, \\Delta\\Omega,
+
+with ``Phi_MB`` the tabulated flux at MiniBooNE, ``R_MB = 540.95 m`` the
+distance from the target centre to the MiniBooNE tank, and
+``DeltaOmega = 2 pi (1 - cos(cone_angle))``.
+
+Two approximations enter, both stated in the write-up.  The flux per solid
+angle and its spectrum are taken to be those on axis over the whole cone,
+whereas the true BNB flux falls and softens off axis.  And the neutrinos are
+produced along the 50 m decay region, not at a point.  The first is tested by
+varying ``cone_angle`` and by reweighting in the neutrino angle
+(:func:`bnb_dipole.events.EventSet.nu_angle`).
+
+HNL decay and photon conversion
+-------------------------------
+SIREN places the decay inside a box around the TPC
+(``SecondaryBoundedVertexDistribution``).  The box is the active volume
+extended by ``geometry.DECAY_MARGIN``, since HNLs that decay in the argon
+around the TPC send photons into it.  An HNL whose ray misses the box is a
+failed attempt, which SIREN counts in the weight normalisation.
+
+The photon is not tracked.  Each event stores the distance from the decay to
+the fiducial volume along the photon direction, the mass column on the way,
+and the chord through the volume.  The probability that the photon converts
+inside the fiducial volume follows from these at load time
+(:func:`bnb_dipole.events.conversion_probability`).  The fiducial volume is
+the active TPC inset by 3 cm, as in arXiv:2502.06064.
+
+SIREN's event weight carries the probability of decaying inside the chord
+through the decay box, but not the probability of surviving from the
+production point to the box.  That factor is read from ``Weighter.GetSurvivalProbabilities`` and
+stored next to the weight (see :mod:`bnb_dipole.events`).
+
+Cross-section tables
+--------------------
+The DarkNews cross sections are read from interpolation tables that depend on
+the HNL mass only.  They are filled once per mass and shared read-only by all
+seeds, cones, and couplings (:mod:`bnb_dipole.tables`).
+
+Output
+------
+One ``.npz`` file per run, holding flat arrays for the successful events and
+the number of attempts.  Runs of the same model with different seeds are
+independent and are pooled by :func:`bnb_dipole.events.load`.
 """
 
 from __future__ import annotations
 
 import json
 import os
+import tempfile
 import time
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 
 import numpy as np
 
 from . import constants as c
-from .geometry import BNBGeometry
+from . import tables
+from .geometry import (DECAY_MARGIN, NUCLEAR_TARGETS, BNBGeometry,
+                       GeometryProbe, fiducial_path)
 from .model import DipoleModel
+
+PDG_PROTON = 2212
+PDG_NEUTRON = 2112
+PDG_GAMMA = 22
+PDG_HNLS = (5915, 5914)
 
 
 def _siren():
@@ -27,103 +91,13 @@ def _siren():
     import siren  # noqa: F401
     from siren.SIREN_Controller import SIREN_Controller
 
-    from .compat import patch_darknews_interpolation
-
-    patch_darknews_interpolation()
-
     return siren, SIREN_Controller
 
 
-def make_controller(events_to_inject, detector_file, material_file, seed=0):
-    """A :class:`SIREN_Controller` built from explicit geometry files.
+def flux_reference_distance(geometry: BNBGeometry | None = None) -> float:
+    """Distance from the target centre to the MiniBooNE tank centre [m]."""
 
-    ``SIREN_Controller`` normally looks its detector model up by experiment
-    name inside the installed package's resource directory.  We keep our BNB
-    geometry in this repository instead, so this subclass takes the two file
-    paths directly and leaves everything else untouched.
-    """
-
-    siren, SIREN_Controller = _siren()
-    from siren import detector as _detector
-    from siren import injection as _injection
-    from siren import utilities as _utilities
-
-    class _FileController(SIREN_Controller):
-        def __init__(self, n_events, det_file, mat_file, seed=0):
-            self.global_start = time.time()
-            self.detector_file = det_file
-            self.material_file = mat_file
-            self.random = _utilities.SIREN_random(seed)
-            self.events_to_inject = n_events
-            self.experiment = os.path.basename(det_file)
-            self.events = []
-
-            self.detector_model = _detector.DetectorModel()
-            self.detector_model.LoadMaterialModel(mat_file)
-            self.detector_model.LoadDetectorModel(det_file)
-
-            self.primary_injection_process = _injection.PrimaryInjectionProcess()
-            self.primary_physical_process = _injection.PhysicalProcess()
-            self.secondary_injection_processes = []
-            self.secondary_physical_processes = []
-
-            self.fid_vol = self.GetFiducialVolume()
-
-        def GetFiducialVolume(self):
-            fiducial_line = None
-            detector_line = None
-            with open(self.detector_file) as handle:
-                for line in handle:
-                    data = line.split()
-                    if not data:
-                        continue
-                    if data[0] == "fiducial":
-                        fiducial_line = line
-                    elif data[0] == "detector":
-                        detector_line = line
-            if fiducial_line is None or detector_line is None:
-                return None
-            return _detector.DetectorModel.ParseFiducialVolume(
-                fiducial_line, detector_line
-            )
-
-    return _FileController(events_to_inject, detector_file, material_file, seed)
-
-
-def resolve_table_dir(base: str, model: DipoleModel) -> str:
-    """A DarkNews table directory whose stored model args match ``model``.
-
-    SIREN refuses to reuse a table directory unless the ``model_parameters.json``
-    inside it compares **exactly equal** to the requested model arguments::
-
-        assert self.models.model_args_dict == _model_args_dict
-
-    But the directory name only carries three significant digits of the
-    coupling (``Dipole_M8.00e-02_mu5.07e-07``), so two couplings that differ in
-    the fourth digit -- say a value re-derived after a formula change, or one
-    copied by hand from a printout -- land on the same directory and abort the
-    run with a bare ``AssertionError`` several minutes in.
-
-    This walks to the first directory that either does not exist yet or holds
-    exactly matching arguments, appending ``__1``, ``__2``, ... as needed.
-    """
-
-    requested = model.darknews_kwargs()
-
-    for index in range(100):
-        path = base if index == 0 else f"{base}__{index}"
-        params = os.path.join(path, "model_parameters.json")
-        if not os.path.isdir(path) or not os.path.isfile(params):
-            return path
-        with open(params) as handle:
-            stored = json.load(handle)
-        # Compare on whatever DarkNews chose to record, so this works for the
-        # 3+1 keys and the extra 3+2 ones (m5, mu_tr_mu5, mu_tr_45) alike.
-        if all(k in requested and requested[k] == v for k, v in stored.items()):
-            return path
-    raise RuntimeError(
-        f"could not find a free DarkNews table directory next to {base}"
-    )
+    return c.FLUX_REFERENCE_DISTANCE - c.TARGET_CENTER_Z_BNB
 
 
 @dataclass
@@ -133,241 +107,371 @@ class SimulationConfig:
     model: DipoleModel
     geometry: BNBGeometry = field(default_factory=BNBGeometry)
 
-    n_events: int = 20000
-    """Number of injected events."""
+    n_attempts: int = 200000
+    """Number of injection attempts.  About 1% yield an event."""
 
     seed: int = 0
 
-    decay_range_multiplier: float = 1e9
-    """How many HNL decay lengths upstream of the detector to sample.
+    cone_angle: float = 0.04
+    """Half-angle of the neutrino cone about the beam axis [rad]."""
 
-    SIREN truncates the upscattering path at ``multiplier x`` the lab-frame
-    decay length, capped at the target distance.  SIREN's own examples use 3,
-    which drops the ``exp(-3) = 5%`` of production further upstream than that.
+    max_distance: float = 480.0
+    """Length of each neutrino ray from the target [m].
 
-    The default here is deliberately enormous so that the cap always binds and
-    **the whole 470 m beamline is sampled whatever the coupling**.  Two things
-    follow.  Nothing is truncated, so the rate is unbiased at any mass; and,
-    more usefully, the same run can be reweighted to any coupling in either
-    direction (see :mod:`bnb_dipole.reweight`), because no part of the
-    production region was left unsampled.  The price is statistical: at large
-    couplings only the small fraction of events produced inside the detector
-    survives reweighting, which is what the region-isolating companion runs in
-    :func:`run_regions` are for.
-    """
-
-    endcap_length: float = 7.0
-    """Half-length of the sampling tube around the detector [m].
-
-    Must cover the downstream half of the TPC (5.2 m) plus a margin.
+    Reaches 6 m past the downstream face of the active volume.
     """
 
     energy_max: float = 10.0
     """Upper edge of the tabulated BNB flux [GeV]."""
 
-    rescale_flux_to_uboone: bool = True
-    """Apply the 1/r^2 rescaling from the MiniBooNE flux normalisation."""
-
     beam_mode: str = "FHC_numu"
-    """Tag passed to SIREN's BNB flux calculator."""
+    """Tag passed to SIREN's BNB flux loader."""
 
-    # ------------------------------------------------------------------
+    nuclear_targets: tuple = NUCLEAR_TARGETS
+    """Isotopes given a DarkNews cross section."""
+
+    include_nelastic: bool | None = None
+    """Scattering on bound neutrons.  ``None`` switches it on above 250 MeV.
+
+    Through the neutron magnetic moment it is below 2% of the coherent rate for
+    light HNLs and 10 to 40% of it at 470 MeV, where the coherent cross section
+    is cut off by the nuclear form factor.
+    """
+
+    helicity_conserving: bool = True
+    """Keep the helicity-conserving upscattering channel.
+
+    The dipole operator flips chirality, so this channel is suppressed by
+    ``(m_N / E)^2``: 1e-4 of the rate at 50 MeV and about 15% at 470 MeV.
+    """
+
+    @property
+    def nelastic(self) -> bool:
+        if self.include_nelastic is None:
+            return self.model.propagating_mass >= 0.25
+        return bool(self.include_nelastic)
+
+    def darknews_kwargs(self) -> dict:
+        kwargs = dict(self.model.darknews_kwargs())
+        kwargs["noHC"] = not self.helicity_conserving
+        kwargs["include_nelastic"] = self.nelastic
+        return kwargs
+
     @property
     def tag(self) -> str:
         m = self.model
-        g = self.geometry
         parts = [f"m{m.m4:.4g}"]
         if hasattr(m, "delta"):
             parts += [f"D{m.delta:.4g}", f"d5{m.d_mu5:.4g}", f"d45{m.d_45:.4g}"]
         else:
             parts.append(f"d{m.d_mu:.4g}")
-        parts += [
-            m.hnl_type,
-            f"n{self.n_events}",
-            f"s{self.seed}",
-        ]
-        if not g.include_dump:
-            parts.append("nodump")
-        if not g.include_dirt:
-            parts.append("nodirt")
+        parts += [m.hnl_type, f"c{1e3 * self.cone_angle:.0f}mrad",
+                  f"n{self.n_attempts}", f"s{self.seed}"]
         return "_".join(parts)
 
+    def to_dict(self) -> dict:
+        return {
+            "model": self.model.to_dict(),
+            "n_attempts": self.n_attempts,
+            "seed": self.seed,
+            "cone_angle": self.cone_angle,
+            "max_distance": self.max_distance,
+            "beam_mode": self.beam_mode,
+            "nuclear_targets": list(self.nuclear_targets),
+            "include_nelastic": self.nelastic,
+            "helicity_conserving": self.helicity_conserving,
+            "fiducial_inset": self.geometry.fiducial_inset,
+        }
 
-def run(config: SimulationConfig, outdir: str, table_dir: str | None = None,
-        overwrite: bool = False, verbose: bool = True):
-    """Run one SIREN injection and write the events to ``outdir``.
 
-    Returns the path stem of the output files (``<stem>.hdf5`` etc.).  If the
-    HDF5 file already exists and ``overwrite`` is False, the run is skipped.
-    """
+def build_controller(config: SimulationConfig, table_dir: str,
+                     verbose: bool = True):
+    """A ``SIREN_Controller`` ready to generate events for ``config``."""
 
-    siren, _ = _siren()
+    siren, SIREN_Controller = _siren()
+    from siren import distributions as dist
+    from siren import math as smath
 
-    os.makedirs(outdir, exist_ok=True)
-    stem = os.path.join(outdir, config.tag)
-    if os.path.exists(stem + ".hdf5") and not overwrite:
-        if verbose:
-            print(f"[bnb-dipole] reusing existing {stem}.hdf5")
-        return stem
+    geometry = config.geometry
+    detector_model = geometry.load()
+    controller = SIREN_Controller(config.n_attempts,
+                                  detector_model=detector_model,
+                                  seed=config.seed)
+    # A pre-built model has no densities file to read the fiducial volume from.
+    controller.fid_vol = geometry.decay_volume()
 
-    geom_dir = os.path.join(outdir, "geometry")
-    det_file, mat_file = config.geometry.write(geom_dir)
+    # Restrict the DarkNews cross sections to the isotopes that matter.
+    all_targets = controller.GetDetectorModelTargets
 
-    controller = make_controller(config.n_events, det_file, mat_file, config.seed)
+    def trimmed_targets():
+        targets, names = all_targets()
+        return targets, [n for n in names if n in config.nuclear_targets]
+
+    controller.GetDetectorModelTargets = trimmed_targets
 
     primary_type = siren.dataclasses.Particle.ParticleType.NuMu
+    controller.InputDarkNewsModel(primary_type, table_dir,
+                                  **config.darknews_kwargs())
 
-    if table_dir is None:
-        table_dir = os.path.join(outdir, "darknews_tables")
-    table_dir = resolve_table_dir(
-        os.path.join(table_dir, config.model.tag), config.model
-    )
+    injection, physical = {}, {}
 
-    if verbose:
-        print(f"[bnb-dipole] {config.model.describe()}")
-        print(f"[bnb-dipole] DarkNews tables: {table_dir}")
+    # Energy: the tabulated BNB flux, sampled above threshold.
+    physical["energy"] = siren.utilities.load_flux(
+        "BNB", tag=config.beam_mode, physically_normalized=True)
+    injection["energy"] = siren.utilities.load_flux(
+        "BNB", tag=config.beam_mode,
+        min_energy=config.model.propagating_mass, max_energy=config.energy_max,
+        physically_normalized=False)
 
-    controller.InputDarkNewsModel(
-        primary_type, table_dir, **config.model.darknews_kwargs()
-    )
+    # Direction: uniform in a cone from the target towards the TPC centre.
+    target = smath.Vector3D(*geometry.target_position)
+    # The axis must be a unit vector: siren.distributions.Cone builds its
+    # rotation from the vector as given, so an unnormalised axis tilts the
+    # sampled cone away from the one its density is evaluated on, and events
+    # near the edge then have zero generation density.
+    unit = -geometry.target_position / np.linalg.norm(geometry.target_position)
+    axis = smath.Vector3D(*unit)
+    cone = dist.Cone(axis, config.cone_angle)
+    injection["direction"] = cone
+    physical["direction"] = cone
 
-    injection_dists = {}
-    physical_dists = {}
+    # Normalisation: neutrinos per POT inside the cone.  The flux table is in
+    # nu / m^2 / GeV / POT at MiniBooNE.
+    solid_angle = 2.0 * np.pi * (1.0 - np.cos(config.cone_angle))
+    physical["normalization"] = dist.NormalizationConstant(
+        flux_reference_distance(geometry) ** 2 * solid_angle)
 
-    # -- energy: the tabulated BNB flux ---------------------------------
-    flux_file = siren.utilities.get_tabulated_flux_file("BNB", config.beam_mode)
-    physical_dists["energy"] = siren.distributions.TabulatedFluxDistribution(
-        flux_file, True
-    )
-    # Sample only above the upscattering threshold, and do not physically
-    # normalise the *injection* distribution.
-    injection_dists["energy"] = siren.distributions.TabulatedFluxDistribution(
-        config.model.propagating_mass, config.energy_max, flux_file, False
-    )
+    # Position: along each ray from the target, by interaction depth.
+    injection["position"] = dist.PointSourcePositionDistribution(
+        target, config.max_distance)
 
-    # -- flux normalisation ---------------------------------------------
-    # SIREN's BNB table is normalised at the MiniBooNE detector, 541 m from the
-    # target.  MicroBooNE sits at 470 m, so the flux there is larger by
-    # (541/470)^2 = 1.326.
-    if config.rescale_flux_to_uboone:
-        physical_dists["flux_norm"] = siren.distributions.NormalizationConstant(
-            c.FLUX_SCALE_TO_UBOONE
-        )
-
-    # -- direction: the BNB is on axis ----------------------------------
-    direction = siren.distributions.FixedDirection(
-        siren.math.Vector3D(0.0, 0.0, 1.0)
-    )
-    injection_dists["direction"] = direction
-    physical_dists["direction"] = direction
-
-    # -- position: sample the upscattering vertex along the beamline ----
-    decay_range = siren.distributions.DecayRangeFunction(
-        config.model.propagating_mass,
-        controller.DN_min_decay_width,
-        config.decay_range_multiplier,
-        config.geometry.baseline,
-    )
-    injection_dists["position"] = siren.distributions.RangePositionDistribution(
-        config.geometry.beam_tube_radius,
-        config.endcap_length,
-        decay_range,
-        set(controller.GetDetectorModelTargets()[0]),
-    )
-
-    controller.SetProcesses(primary_type, injection_dists, physical_dists)
+    controller.SetProcesses(primary_type, injection, physical)
     controller.Initialize()
 
-    # Follow the HNL that this model actually produces and stop at everything
-    # else.  The 3+1 chain makes an N4 and we follow that; the 3+2 chain makes
-    # an N5, which then decays to N4 + gamma, so there we follow N5 and stop at
-    # the N4 (which is stable).  Following the wrong one silently yields events
-    # with no decay at all.
-    hnl_type = (siren.dataclasses.Particle.ParticleType.N5
-                if getattr(config.model, "delta", None) is not None
-                else siren.dataclasses.Particle.ParticleType.N4)
+    # Follow the HNL that propagates (N5 in the 3+2 chain) and nothing else.
+    particle = siren.dataclasses.Particle.ParticleType
+    hnl_type = particle.N5 if hasattr(config.model, "delta") else particle.N4
 
-    def stop(datum, i):
-        secondary_type = datum.record.signature.secondary_types[i]
-        return secondary_type != hnl_type
+    def stop(tree, datum, i):
+        return datum.record.signature.secondary_types[i] != hnl_type
 
     controller.SetInjectorStoppingCondition(stop)
     if verbose:
-        print(f"[bnb-dipole] following {hnl_type} through its decay")
+        print(f"[bnb-dipole] {config.model.describe()}", flush=True)
+        print(f"[bnb-dipole] {len(controller.DN_processes.cross_sections)} "
+              f"cross sections, {len(controller.DN_processes.decays)} decays, "
+              f"tables in {table_dir}", flush=True)
+    return controller
+
+
+def extract(controller, probe: GeometryProbe) -> dict:
+    """Flatten the generated events into arrays.
+
+    Per event: the raw SIREN weight, the HNL survival probability to the
+    fiducial volume, the decay probability inside it, and the kinematics of the
+    upscattering and of the decay.
+    """
+
+    weighter = controller.weighter
+    rows = {k: [] for k in (
+        "weight_siren", "survival", "decay_probability", "nu_p4", "up_vertex",
+        "target", "recoil_pdg", "recoil_p4", "q2", "hnl_p4", "hnl_helicity",
+        "decay_vertex", "photon_p4", "daughter_p4", "sector", "material",
+        "photon_fv_entry", "photon_fv_chord", "photon_column")}
+
+    unweightable = []
+    misses = 0
+    for event in controller.events:
+        if len(event.tree) < 2:
+            continue
+        try:
+            event_weight = weighter.EventWeight(event)
+        except Exception as error:      # siren.utilities.WeightCalculationError
+            # SIREN could not evaluate the generation density of an event it
+            # generated.  Count it and keep its diagnosis.
+            if len(unweightable) < 5:
+                try:
+                    detail = str(weighter.EventWeightWithBreakdown(event))
+                except Exception as inner:
+                    detail = repr(inner)
+                unweightable.append(f"{error}\n{detail}")
+            else:
+                unweightable.append("")
+            continue
+        up = event.tree[0].record
+        decay = next((d.record for d in event.tree
+                      if int(d.record.signature.primary_type) in PDG_HNLS), None)
+        if decay is None:
+            continue
+        index = [int(d.record.signature.primary_type) in PDG_HNLS
+                 for d in event.tree].index(True)
+
+        survival = list(weighter.GetSurvivalProbabilities(event))
+        interaction = list(weighter.GetInteractionProbabilities(event))
+
+        recoil_pdg, recoil_p4 = 0, np.zeros(4)
+        for stype, smom in zip(up.signature.secondary_types,
+                               up.secondary_momenta):
+            if int(stype) not in PDG_HNLS:
+                recoil_pdg, recoil_p4 = int(stype), np.array(smom, dtype=float)
+
+        photon, daughter = np.zeros(4), np.zeros(4)
+        for stype, smom in zip(decay.signature.secondary_types,
+                               decay.secondary_momenta):
+            if int(stype) == PDG_GAMMA:
+                photon = np.array(smom, dtype=float)
+            else:
+                daughter = np.array(smom, dtype=float)
+
+        vertex = np.array(up.interaction_vertex, dtype=float)
+        sector, material, _ = probe.at(*vertex)
+
+        # The photon ray against the fiducial volume: distance to it, chord
+        # through it, and the mass it crosses on the way.  A photon that
+        # misses the volume has zero chord, and so zero conversion probability.
+        decay_vertex = np.array(decay.interaction_vertex, dtype=float)
+        norm = np.linalg.norm(photon[1:])
+        direction = photon[1:] / max(norm, 1e-300)
+        entry, chord = fiducial_path(decay_vertex, direction)
+        entry, chord = float(entry[0]), float(chord[0])
+        if chord <= 0:
+            misses += 1
+        column = (probe.column(decay_vertex, decay_vertex + entry * direction)
+                  if entry > 0 and chord > 0 else 0.0)
+
+        rows["weight_siren"].append(event_weight)
+        rows["survival"].append(survival[index])
+        rows["decay_probability"].append(interaction[index])
+        rows["nu_p4"].append(np.array(up.primary_momentum, dtype=float))
+        rows["up_vertex"].append(vertex)
+        rows["target"].append(int(up.signature.target_type))
+        rows["recoil_pdg"].append(recoil_pdg)
+        rows["recoil_p4"].append(recoil_p4)
+        rows["q2"].append(float(dict(up.interaction_parameters).get("Q2", np.nan)))
+        rows["hnl_p4"].append(np.array(decay.primary_momentum, dtype=float))
+        rows["hnl_helicity"].append(float(decay.primary_helicity))
+        rows["decay_vertex"].append(decay_vertex)
+        rows["photon_fv_entry"].append(entry)
+        rows["photon_fv_chord"].append(chord)
+        rows["photon_column"].append(column)
+        rows["photon_p4"].append(photon)
+        rows["daughter_p4"].append(daughter)
+        rows["sector"].append(sector)
+        rows["material"].append(material)
+
+    shapes = {"nu_p4": (0, 4), "up_vertex": (0, 3), "recoil_p4": (0, 4),
+              "hnl_p4": (0, 4), "decay_vertex": (0, 3), "photon_p4": (0, 4),
+              "daughter_p4": (0, 4)}
+    out = {}
+    for key, values in rows.items():
+        if key in ("sector", "material"):
+            out[key] = np.array(values, dtype=str)
+        elif not values and key in shapes:
+            out[key] = np.zeros(shapes[key])
+        else:
+            out[key] = np.array(values)
+    out["_unweightable"] = unweightable
+    out["_photon_misses"] = misses
+    return out
+
+
+def ensure_tables(config: SimulationConfig, table_dir: str,
+                  verbose: bool = True) -> str:
+    """The frozen cross-section tables of ``config``, built if missing.
+
+    Returns their directory, ``<table_dir>/<masses and channels>``.  The tables
+    are filled in a scratch directory and renamed into place, so parallel
+    callers never read a partial set.  See :mod:`bnb_dipole.tables`.
+    """
+
+    final = os.path.join(table_dir, tables.key(config))
+    if os.path.isfile(os.path.join(final, tables.MANIFEST)):
+        return final
+    os.makedirs(table_dir, exist_ok=True)
+    t0 = time.time()
+    with tempfile.TemporaryDirectory(dir=table_dir, prefix=".build_") as scratch:
+        build = os.path.join(scratch, "tables")
+        controller = build_controller(config, build, verbose=False)
+        tables.fill_and_save(controller, config)
+        try:
+            os.rename(build, final)
+        except OSError:
+            # another process finished the same tables first
+            if not os.path.isfile(os.path.join(final, tables.MANIFEST)):
+                raise
+    if verbose:
+        print(f"[bnb-dipole] filled the cross-section tables in "
+              f"{(time.time() - t0) / 60:.1f} min -> {final}", flush=True)
+    return final
+
+
+def run(config: SimulationConfig, outdir: str, table_dir: str | None = None,
+        overwrite: bool = False, verbose: bool = True) -> str:
+    """Run one SIREN injection and write ``<outdir>/<tag>.npz``.
+
+    Returns the path stem (without ``.npz``).  An existing file is reused
+    unless ``overwrite`` is set.
+    """
+
+    os.makedirs(outdir, exist_ok=True)
+    stem = os.path.join(outdir, config.tag)
+    if os.path.exists(stem + ".npz") and not overwrite:
+        if verbose:
+            print(f"[bnb-dipole] reusing existing {stem}.npz", flush=True)
+        return stem
+
+    shared = ensure_tables(config, table_dir or os.path.join(outdir, "darknews_tables"),
+                           verbose=verbose)
+
+    # SIREN wants a table directory of its own.  It stays empty: the tables
+    # come from the shared, frozen set, and nothing is written back.
+    with tempfile.TemporaryDirectory() as scratch:
+        controller = build_controller(config, os.path.join(scratch, "tables"),
+                                      verbose=verbose)
+    scales = tables.attach(controller, shared, config)
+    # GenerateEvents saves and pickles the tables on exit.  They are frozen.
+    controller.DN_processes.SaveCrossSectionTables = lambda **kwargs: None
 
     t0 = time.time()
-    controller.GenerateEvents(fill_tables_at_exit=False)
-    if verbose:
-        print(f"\n[bnb-dipole] generated in {time.time() - t0:.1f} s")
+    controller.GenerateEvents(fill_tables_at_exit=False, verbose=False)
+    attempts = int(controller.injector.InjectionAttempts())
+    failed = int(controller.injector.FailedEvents())
+    elapsed = time.time() - t0
 
-    # HDF5 rather than parquet: awkward 2.7 cannot read its own parquet
-    # back through pyarrow >= 21 (PyExtensionType was removed), whereas the
-    # HDF5 path is plain ak.to_buffers and round-trips fine.
-    controller.SaveEvents(stem, fill_tables_at_exit=False, hdf5=True, parquet=False)
-    if verbose:
-        print(f"\n[bnb-dipole] wrote {stem}.hdf5")
+    failures = {}
+    for key, value in controller.injector.GetFailureLedger().entries().items():
+        failures[f"depth{key[0]}_{str(key[2]).split('.')[-1].split(':')[0]}"] = int(value[0])
 
+    arrays = extract(controller, GeometryProbe(controller.detector_model))
+    unweightable = arrays.pop("_unweightable")
+    photon_misses = arrays.pop("_photon_misses")
+    meta = dict(config.to_dict(), attempts=attempts, failed=failed,
+                failures=failures, seconds=elapsed, tables=shared,
+                table_scale=sorted(set(scales.values())),
+                direct_evaluations=tables.direct_evaluations(controller),
+                n_unweightable=len(unweightable),
+                photon_misses_fiducial=photon_misses,
+                decay_margin=list(DECAY_MARGIN),
+                unweightable=[u for u in unweightable if u][:5])
+    if unweightable and verbose:
+        print(f"[bnb-dipole] WARNING: {len(unweightable)} events could not be "
+              f"weighted and were dropped", flush=True)
+    np.savez_compressed(stem + ".npz", attempts=attempts,
+                        meta=json.dumps(meta), **arrays)
+    if verbose:
+        print(f"[bnb-dipole] {attempts} attempts, {attempts - failed} events "
+              f"in {elapsed / 60:.1f} min -> {stem}.npz", flush=True)
     return stem
 
 
-def run_regions(model: DipoleModel, outdir: str, n_full: int = 30000,
-                n_dump: int = 8000, n_detector: int = 8000,
-                geometry: BNBGeometry | None = None, seed: int = 0,
-                table_dir: str | None = None, overwrite: bool = False,
-                verbose: bool = True, **kwargs):
-    """Run the simulations one mass point needs, and return their path stems.
+def run_seeds(model, outdir: str, n_attempts: int, seeds, **kwargs) -> list:
+    """Run the same model with several seeds in sequence; returns the stems."""
 
-    Sampling the full beamline spends statistics in proportion to column depth,
-    and the beamline dirt carries about 96% of it.  That is exactly right for
-    the dirt, but it leaves only ~2.6% of the events in the absorber and ~1.3%
-    inside the detector -- and those are the two regions that dominate the
-    signal at large coupling and large mass.
-
-    So each mass point is simulated three times, with the material *outside*
-    the region of interest replaced by air:
-
-    ``full``
-        the complete geometry, used for the **dirt** contribution;
-    ``dump``
-        dirt replaced by air, so almost every event upscatters in the iron,
-        used for the **dump** contribution;
-    ``detector``
-        dirt and absorber both replaced by air, used for the **detector**
-        contribution.
-
-    Splicing these together is exact, not an approximation.  Upscattering is
-    rare enough that the neutrino flux is unattenuated in every case, so the
-    flux arriving at a given region does not depend on what lies upstream of
-    it; and once the HNL exists, the material it flies through is irrelevant,
-    since it only decays.  Each run therefore measures its own region's rate
-    correctly, and the regions are disjoint.
-    :func:`bnb_dipole.analysis.region_consistency` checks this against the
-    full-geometry run, which measures all three at once with poorer precision.
-    """
-
-    geometry = geometry or BNBGeometry()
-
-    variants = {
-        "full": (geometry, n_full, seed),
-        "dump": (
-            replace(geometry, include_dirt=False, include_dump=True),
-            n_dump,
-            seed + 1,
-        ),
-        "detector": (
-            replace(geometry, include_dirt=False, include_dump=False),
-            n_detector,
-            seed + 2,
-        ),
-    }
-
-    stems = {}
-    for key, (geom, n_events, run_seed) in variants.items():
-        cfg = SimulationConfig(
-            model=model, geometry=geom, n_events=n_events, seed=run_seed, **kwargs
-        )
-        stems[key] = run(
-            cfg, outdir=outdir, table_dir=table_dir, overwrite=overwrite,
-            verbose=verbose,
-        )
+    run_kwargs = {k: kwargs.pop(k) for k in ("table_dir", "overwrite", "verbose")
+                  if k in kwargs}
+    stems = []
+    for seed in seeds:
+        config = SimulationConfig(model=model, n_attempts=n_attempts,
+                                  seed=seed, **kwargs)
+        stems.append(run(config, outdir, **run_kwargs))
     return stems

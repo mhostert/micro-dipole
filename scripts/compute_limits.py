@@ -1,9 +1,10 @@
 """Scan the coupling at every simulated mass and write the exclusion curves.
 
 Produces ``data/limits.json``, consumed by ``scripts/plot_limits.py`` and by
-the notebook.  Both released binnings of the 1gamma0p shower-energy spectrum
-are run, at both 90% and 95% CL, together with the per-region decomposition, so
-the robustness of the limit can be read off directly.
+the notebook.  Four released spectra are fitted separately: the two binnings
+of the 1gamma0p shower energy, the 1gamma0p shower angle, and the shower energy
+of the inclusive 1gammaXp sample.  Each is run at 90% and 95% CL, with the
+per-region decomposition and the flux, proton-veto, and Majorana variations.
 """
 
 from __future__ import annotations
@@ -18,7 +19,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import numpy as np
 
 from bnb_dipole import analysis, constants as c, hepdata, stats
-from bnb_dipole.geometry import BNBGeometry
+from bnb_dipole.events import majorana_from_dirac
 from bnb_dipole.model import DipoleModel, Dipole32Model
 from bnb_dipole.response import default_response
 
@@ -26,11 +27,16 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 REGIONS = ("detector", "dirt", "dump")
 
+FLUX_MODELS = {"uniform": None, "collimated": 0.0, "default": 0.02,
+               "divergent": 0.04}
+"""Off-axis flux models: a uniform cone, and pion divergences of 0, 20 and
+40 mrad in ``bnb_dipole.flux.OffAxisModel``."""
+
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--manifest",
-                        default=os.path.join(REPO, "data/sim/scan_manifest_dirac.json"))
+                        default=os.path.join(REPO, "data/sim/v3/scan_manifest_dirac.json"))
     parser.add_argument("--out", default=os.path.join(REPO, "data/limits.json"))
     parser.add_argument("--model", default="3+1", choices=["3+1", "3+2"],
                         help="which manifest format to read")
@@ -41,7 +47,6 @@ def main() -> int:
     with open(args.manifest) as handle:
         manifest = json.load(handle)
 
-    geom = BNBGeometry()
     d_grid = np.geomspace(3e-9, 3e-5, args.n_coupling)
 
     out = {
@@ -52,8 +57,11 @@ def main() -> int:
         "binnings": {},
     }
 
-    for binning in ("fine", "coarse"):
-        search = hepdata.photon_search(binning=binning)
+    searches = {"fine": ("energy", hepdata.photon_search(binning="fine")),
+                "coarse": ("energy", hepdata.photon_search(binning="coarse")),
+                "angle": ("angle", hepdata.angle_search()),
+                "inclusive": ("inclusive", hepdata.inclusive_search())}
+    for binning, (observable, search) in searches.items():
         spectrum = search["spectrum"]
         edges = spectrum.edges
         response = default_response(efficiency=search["efficiency"],
@@ -73,6 +81,13 @@ def main() -> int:
             "delta_chi2_best": [],
             "chi2": [],
             "regions": {r: [] for r in REGIONS},
+            "n_events": [],
+            "n_attempts": [],
+            "n_effective": [],
+            "limit_90_flux": {name: [] for name in FLUX_MODELS},
+            "limit_90_majorana": [],
+            "limit_95_majorana": [],
+            "limit_90_no_proton_veto": [],
         }
 
         print(f"\n=== {binning} binning: {spectrum.nbins} bins, "
@@ -89,14 +104,16 @@ def main() -> int:
             else:
                 reference = DipoleModel(m4=m4, d_mu=record["d_ref"],
                                         hnl_type=record.get("hnl_type", "dirac"))
-            stems = {k: os.path.join(REPO, v) for k, v in record["stems"].items()}
-            events = analysis.load_mass_point(stems, reference, geometry=geom)
+            stems = [os.path.join(REPO, v) for v in record["stems"]]
+            events = analysis.load_mass_point(stems, reference)
 
             # one chi^2 curve serves both confidence levels
             res = analysis.limit_for_mass(events, reference, fit, response,
-                                          edges, d_grid, cl=0.90, cls=(0.95,))
+                                          edges, d_grid, cl=0.90, cls=(0.95,), observable=observable)
 
             entry["masses"].append(m4)
+            entry["n_events"].append(len(events))
+            entry["n_attempts"].append(events.n_generated)
             entry["limit_90"].append(res.upper_limits[0.90])
             entry["limit_95"].append(res.upper_limits[0.95])
             entry["best_d"].append(res.best_d)
@@ -104,13 +121,50 @@ def main() -> int:
             # the whole curve, so the *preferred* region can be contoured later
             entry["chi2"].append(res.chi2.tolist())
 
+            # Monte Carlo statistics of the selected sample at the limit
+            w = analysis.selection_weights(
+                events, reference, reference.rescaled(res.upper_limits[0.90])
+                if np.isfinite(res.upper_limits[0.90]) else reference,
+                proton_veto=observable != "inclusive")
+            w = w * (response.inclusive_selection_efficiency(events)
+                     if observable == "inclusive"
+                     else response.selection_efficiency(events))
+            entry["n_effective"].append(
+                float(w.sum() ** 2 / np.sum(w**2)) if w.sum() > 0 else 0.0)
+
+            # the off-axis flux model
+            for name, divergence in FLUX_MODELS.items():
+                if name == "default":
+                    entry["limit_90_flux"][name].append(res.upper_limits[0.90])
+                    continue
+                varied = analysis.load_mass_point(
+                    stems, reference,
+                    flux_model="uniform" if divergence is None else divergence)
+                alt = analysis.limit_for_mass(varied, reference, fit, response,
+                                              edges, d_grid, cl=0.90, observable=observable)
+                entry["limit_90_flux"][name].append(alt.upper_limit)
+
+            # the 1gamma0p proton veto on upscattering in the argon
+            alt = analysis.limit_for_mass(events, reference, fit, response,
+                                          edges, d_grid, cl=0.90,
+                                          proton_veto=False, observable=observable)
+            entry["limit_90_no_proton_veto"].append(alt.upper_limit)
+
+            # Majorana HNL: twice the width, isotropic decay, same production
+            if args.model == "3+1":
+                maj = analysis.limit_for_mass(
+                    majorana_from_dirac(events), reference, fit, response,
+                    edges, d_grid, cl=0.90, cls=(0.95,), hnl_type="majorana", observable=observable)
+                entry["limit_90_majorana"].append(maj.upper_limits[0.90])
+                entry["limit_95_majorana"].append(maj.upper_limits[0.95])
+
             for region in REGIONS:
                 subset = events.by_region(region)
-                if len(subset) == 0 or not subset.in_fiducial.any():
+                if len(subset) == 0:
                     entry["regions"][region].append(np.inf)
                     continue
                 sub = analysis.limit_for_mass(subset, reference, fit, response,
-                                              edges, d_grid, cl=0.95)
+                                              edges, d_grid, cl=0.95, observable=observable)
                 entry["regions"][region].append(sub.upper_limit)
 
             print(f"  m_N = {m4 * 1e3:6.0f} MeV   "

@@ -363,12 +363,42 @@ def photon_search(directory: str = DATA_DIR, binning: str = "fine") -> dict:
 
 
 def angle_search(directory: str = DATA_DIR) -> dict:
-    """The 1gamma0p shower-angle table and its constrained covariance."""
+    """The 1gamma0p shower-angle table and its covariances.
+
+    Nine bins in ``cos(theta)``, showers of all energies.
+    """
 
     return {
         "spectrum": load_spectrum("1_gamma_0p_Shower_Angle", directory),
+        "binning": "angle",
+        "background_column": "Total Constrained Prediction (no LEE model)",
         "covariance_constrained": load_covariance(
             "1_gamma_0p_Shower_Angle_Constrained_Covariance_Matrix", directory
+        ),
+        "covariance_unconstrained": load_covariance(
+            "1_gamma_0p_Shower_Angle_Unconstrained_Covariance_Matrix", directory
+        ),
+        "efficiency": load_efficiency("1_gamma_0p_2D_Efficiency", directory),
+    }
+
+
+def inclusive_search(directory: str = DATA_DIR) -> dict:
+    """The inclusive 1gammaXp shower-energy table and its covariances.
+
+    Sixteen bins: 100 MeV wide from 0 to 1500 MeV, then 1500-3000 MeV.  The
+    sample holds events with any number of protons, the 1gamma0p events
+    included, so it is not independent of the 1gamma0p tables.
+    """
+
+    return {
+        "spectrum": load_spectrum("1_gamma_Xp_Shower_Energy", directory),
+        "binning": "inclusive",
+        "background_column": "Total Constrained Prediction",
+        "covariance_constrained": load_covariance(
+            "1_gamma_Xp_Shower_Energy_Constrained_Covariance_Matrix", directory
+        ),
+        "covariance_unconstrained": load_covariance(
+            "1_gamma_Xp_Shower_Energy_Unconstrained_Covariance_Matrix", directory
         ),
         "efficiency": load_efficiency("1_gamma_0p_2D_Efficiency", directory),
     }

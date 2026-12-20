@@ -3,10 +3,9 @@ r"""Derive dGamma/dcos(theta) for N -> nu gamma from explicit spinors.
 Motivation
 ----------
 The dipole portal is a minefield of factors of two and sign conventions, and
-``scripts/check_decay_kinematics.py`` turned up a disagreement inside DarkNews
-about which particle's angle its differential rate is a function of.  Settling
-that needs an independent calculation rather than an appeal to either caller, so
-this builds the amplitude out of explicit gamma matrices and spinors and
+DarkNews releases before 1.0 disagreed internally about which particle's angle
+the differential rate is a function of.  Settling that needs an independent
+calculation, so this builds the amplitude out of explicit gamma matrices and spinors and
 evaluates it numerically.  Nothing is taken from DarkNews except, at the very
 end, the numbers to compare against.
 
@@ -284,19 +283,15 @@ def main() -> int:
                 tol=1e-9)
     print()
     print("     For the Lagrangian at the top of this file, the Dirac width is")
-    print("     d^2 m^3 (1-r^2)^3 / (4 pi).  That is the value used by nu-dipole")
-    print("     and quoted in the dipole-portal literature.  DarkNews' *Dirac*")
-    print("     width is half of it, and its *Majorana* width equals it -- so the")
-    print("     two differ by which HNL type the literature normalisation is")
-    print("     attached to, not by the physics of the ratio, which both get right.")
+    print("     d^2 m^3 (1-r^2)^3 / (4 pi), the value used by nu-dipole and the")
+    print("     dipole-portal literature.  DarkNews 1.1 has the same Dirac width.")
+    print("     Releases before 1.0 had half of it.")
     print()
 
     # -- which angle is DarkNews' cost? ---------------------------------
     print("3. Which angle does DarkNews' differential depend on?")
     try:
-        from bnb_dipole.compat import patch_darknews_interpolation
 
-        patch_darknews_interpolation()
         from DarkNews import decay_rates as dr
     except Exception as exc:                                  # pragma: no cover
         print(f"     (skipped, DarkNews unavailable: {exc})")
@@ -324,8 +319,9 @@ def main() -> int:
         print(f"              DarkNews evaluated at cos(theta_daughter) "
               f"-> max deviation {dev_daughter:8.2e}")
     print()
-    print("     Whichever of the two is ~0 identifies the argument DarkNews'")
-    print("     formula was derived for.")
+    print("     The one that is ~0 identifies the argument of DarkNews' formula.")
+    print("     In DarkNews 1.1 it is the daughter neutrino's cosine, which is")
+    print("     also what its sampler and SIREN's DarkNewsDecay assume.")
     print()
 
     print("PASS" if ok else "FAIL")

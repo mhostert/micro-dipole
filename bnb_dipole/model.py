@@ -52,8 +52,7 @@ class DipoleModel:
         arXiv:2501.09840.
     hnl_type:
         ``"dirac"`` or ``"majorana"``.  The Majorana case has twice the decay
-        width for the same coupling, and both helicity-preserving and
-        helicity-flipping upscattering.
+        width for the same coupling and an isotropic decay.
     """
 
     m4: float
@@ -82,7 +81,6 @@ class DipoleModel:
             "epsilon": 0.0,
             "gD": 0.0,
             "decay_product": "photon",
-            "noHC": True,
             "HNLtype": self.hnl_type,
         }
 
@@ -140,21 +138,18 @@ def rate_scaling(d_new: float, d_ref: float) -> float:
 def decay_width(model: DipoleModel) -> float:
     """Rest-frame ``N -> nu gamma`` width in GeV.
 
-    .. math::  \\Gamma = \\frac{d_\\mu^2 m_N^3}{8\\pi}
+    .. math::  \\Gamma = \\frac{d_\\mu^2 m_N^3}{4\\pi}
 
-    for a Dirac HNL, doubled for Majorana.  The ``8 pi`` (rather than the
-    ``4 pi`` that appears in some of the literature, which uses a different
-    normalisation of the operator) is the convention DarkNews uses, verified
-    against ``SIREN_Controller.DN_min_decay_width`` at several masses: the two
-    agree to all printed digits.  Getting this wrong by a factor of two shifts
-    every decay length by two and quietly biases the dirt and dump rates, so it
-    is worth re-checking whenever DarkNews is upgraded --- see
-    ``scripts/check_decay_width.py``.
+    for a Dirac HNL, doubled for Majorana.  This is the DarkNews 1.1 width with
+    ``t = mu_tr / 2 = d_mu``, and the value quoted in the dipole-portal
+    literature (e.g. Magill et al., Vergani et al.).  DarkNews releases before
+    1.0 used half of it.  ``scripts/check_decay_width.py`` compares it against
+    the width SIREN takes from DarkNews.
     """
 
     import numpy as np
 
-    width = model.d_mu**2 * model.m4**3 / (8.0 * np.pi)
+    width = model.d_mu**2 * model.m4**3 / (4.0 * np.pi)
     if model.hnl_type.lower().startswith("maj"):
         width *= 2.0
     return width
@@ -214,7 +209,7 @@ def reference_coupling(m4: float, decay_length_target: float = 940.0,
     HBAR_C = 1.973269804593025e-16
     k = 2.0 if hnl_type.lower().startswith("maj") else 1.0
     width_target = beta_gamma * HBAR_C / decay_length_target
-    return float(np.sqrt(8.0 * np.pi * width_target / (k * m4**3)))
+    return float(np.sqrt(4.0 * np.pi * width_target / (k * m4**3)))
 
 
 # ---------------------------------------------------------------------------
@@ -301,7 +296,7 @@ class Dipole32Model:
 
         import numpy as np
 
-        width = self.d_45**2 * self.m5**3 / (8.0 * np.pi) * self.phase_space_factor
+        width = self.d_45**2 * self.m5**3 / (4.0 * np.pi) * self.phase_space_factor
         if self.hnl_type.lower().startswith("maj"):
             width *= 2.0
         return width
@@ -311,7 +306,7 @@ class Dipole32Model:
 
         import numpy as np
 
-        width = self.d_mu5**2 * self.m5**3 / (8.0 * np.pi)
+        width = self.d_mu5**2 * self.m5**3 / (4.0 * np.pi)
         if self.hnl_type.lower().startswith("maj"):
             width *= 2.0
         return width
@@ -367,7 +362,6 @@ class Dipole32Model:
             "epsilon": 0.0,
             "gD": 0.0,
             "decay_product": "photon",
-            "noHC": True,
             "HNLtype": self.hnl_type,
         }
 
@@ -449,6 +443,6 @@ def reference_coupling_32(m4: float, delta: float = 0.2,
     k = 2.0 if hnl_type.lower().startswith("maj") else 1.0
 
     width_target = beta_gamma * HBAR_C / decay_length_target
-    # width = k * d_45^2 m5^3 (1-r^2)^3 / (8 pi),  with d_45 = ratio * d_mu5
-    d45 = np.sqrt(8.0 * np.pi * width_target / (k * m5**3 * (1 - r**2) ** 3))
+    # width = k * d_45^2 m5^3 (1-r^2)^3 / (4 pi),  with d_45 = ratio * d_mu5
+    d45 = np.sqrt(4.0 * np.pi * width_target / (k * m5**3 * (1 - r**2) ** 3))
     return float(d45 / coupling_ratio)

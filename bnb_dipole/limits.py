@@ -51,24 +51,19 @@ BENCHMARK_STAR = (472.0, 1.25e-6)
 # Lifetime
 # ---------------------------------------------------------------------------
 def proper_decay_length_cm(mass_mev: np.ndarray, d_mu: np.ndarray,
-                           hnl_type: str = "majorana") -> np.ndarray:
+                           hnl_type: str = "dirac") -> np.ndarray:
     """``c tau_0`` in centimetres for the dipole portal.
 
-    ``Gamma = k d^2 m^3 / (8 pi)`` with ``k = 1`` for Dirac and ``k = 2`` for
-    Majorana, the DarkNews convention verified in
-    ``scripts/check_decay_kinematics.py``.
-
-    The default is **Majorana** here, unlike elsewhere in the package.  The
-    lifetime diagonals on this figure sit alongside the MiniBooNE and MINERvA
-    contours taken from ``nu-dipole``, which uses ``Gamma = d^2 m^3 / (4 pi)``
-    --- the Majorana normalisation.  Drawing them with the Dirac width would
-    displace every diagonal by a factor of two in lifetime relative to the
-    curves they are meant to annotate.
+    ``Gamma = k d^2 m^3 / (4 pi)`` with ``k = 1`` for Dirac and ``k = 2`` for
+    Majorana, the DarkNews 1.1 width.  The Dirac value is also the one used by
+    ``nu-dipole`` (Vergani et al.), whose MiniBooNE and MINERvA contours this
+    figure overlays, so the lifetime diagonals and those contours share one
+    normalisation.
     """
 
     mass_gev = np.asarray(mass_mev, dtype=float) * 1e-3
     d_mu = np.asarray(d_mu, dtype=float)
-    width = d_mu**2 * mass_gev**3 / (8.0 * np.pi)
+    width = d_mu**2 * mass_gev**3 / (4.0 * np.pi)
     if hnl_type.lower().startswith("maj"):
         width = 2.0 * width
     return HBAR_C_CM / width
@@ -90,7 +85,7 @@ def proper_decay_length_32_cm(mass4_mev, d_45, delta=0.2, hnl_type="dirac"):
     m4 = np.asarray(mass4_mev, dtype=float) * 1e-3
     m5 = m4 * (1.0 + delta)
     r = 1.0 / (1.0 + delta)
-    width = (np.asarray(d_45, dtype=float) ** 2 * m5**3 / (8.0 * np.pi)
+    width = (np.asarray(d_45, dtype=float) ** 2 * m5**3 / (4.0 * np.pi)
              * (1.0 - r**2) ** 3)
     if hnl_type.lower().startswith("maj"):
         width = 2.0 * width
@@ -300,9 +295,10 @@ def draw_background(ax, directory: str = DATA_DIR, *,
                     show_miniboone: bool = True,
                     show_ctau: bool = True,
                     ctau_levels=(-2, 0, 2, 4, 6, 8),
-                    ctau_hnl_type: str = "majorana",
+                    ctau_hnl_type: str = "dirac",
                     limit_color: str = "dimgrey",
-                    fill_color: str = "0.86") -> dict:
+                    fill_color: str = "0.86",
+                    miniboone_alpha: float = 0.5) -> dict:
     """Draw everything except this analysis: constraints, MiniBooNE, lifetimes.
 
     Returns a dict of proxy handles for building legends.
@@ -353,8 +349,9 @@ def draw_background(ax, directory: str = DATA_DIR, *,
             ("CosTheta", "limegreen", r"$\cos\theta$"),
         ):
             for m, d in regions.get(key, []):
-                ax.plot(m, d, color=colour, lw=0.6, zorder=2)
-                patch, = ax.fill(m, d, facecolor=colour, alpha=0.5, zorder=2)
+                ax.plot(m, d, color=colour, lw=0.9, zorder=2)
+                patch, = ax.fill(m, d, facecolor=colour, alpha=miniboone_alpha,
+                                 zorder=2)
                 handles[key] = patch
 
     # -- MINERvA -----------------------------------------------------------
@@ -427,10 +424,13 @@ def preferred_region(entry, d_grid=None, levels=(0.68, 0.95), n_mass=200):
     sense as the MiniBooNE contours drawn alongside it.
 
     The simulated masses are sparse, so the grid is interpolated onto a finer
-    axis in ``log m``.  ``chi^2`` varies smoothly with mass at fixed coupling,
-    so this smooths the contour rather than inventing structure -- but the
-    resolution of the region is still set by the simulated masses, not by
-    ``n_mass``.
+    axis in ``log m``.  The ``chi^2`` curve keeps its shape from one mass to the
+    next but slides along the coupling axis with the sensitivity, so we
+    interpolate at fixed ``d_mu / d_limit(m)``, with ``d_limit`` the 95% CL
+    upper limit, itself interpolated in ``log m``.  Interpolating at fixed
+    coupling instead breaks the region into islands centered on the simulated
+    masses.  The resolution of the region is still set by the simulated
+    masses, not by ``n_mass``.
 
     Returns ``(mass_mev, d_grid, delta_chi2, thresholds)`` ready for
     ``ax.contour``/``contourf``; ``delta_chi2`` has shape ``(len(d), len(mass))``.
@@ -447,23 +447,54 @@ def preferred_region(entry, d_grid=None, levels=(0.68, 0.95), n_mass=200):
             "current scripts/compute_limits.py")
 
     fine = np.geomspace(masses.min(), masses.max(), n_mass)
+    scale = np.asarray(entry.get("limit_95", []), dtype=float)
+    if scale.size != masses.size or not np.all(np.isfinite(scale)):
+        scale = np.ones_like(masses)
+    log_d, log_m = np.log(d_grid), np.log(masses)
+    log_scale = np.interp(np.log(fine), log_m, np.log(scale))
+    upper = np.clip(np.searchsorted(log_m, np.log(fine)), 1, masses.size - 1)
+    lower = upper - 1
+    frac = (np.log(fine) - log_m[lower]) / (log_m[upper] - log_m[lower])
     interpolated = np.empty((fine.size, d_grid.size))
-    for j in range(d_grid.size):
-        interpolated[:, j] = np.interp(np.log(fine), np.log(masses), chi2[:, j])
+    for i in range(fine.size):
+        x = log_d - log_scale[i]
+        a = np.interp(x, log_d - np.log(scale[lower[i]]), chi2[lower[i]])
+        b = np.interp(x, log_d - np.log(scale[upper[i]]), chi2[upper[i]])
+        interpolated[i] = (1.0 - frac[i]) * a + frac[i] * b
 
     delta = interpolated - np.nanmin(interpolated)
     thresholds = [DELTA_CHI2_2DOF[level] for level in levels]
     return fine, d_grid, delta.T, thresholds
 
 
+def closed_levels(entry, levels=(0.68, 0.95)):
+    """The confidence levels at which the fit excludes the absence of a signal.
+
+    A region is closed at a given level only if the null hypothesis lies
+    outside it, i.e. if ``chi2_null - chi2_min`` over the plane exceeds the
+    two-degree-of-freedom threshold.  Otherwise the region extends to zero
+    coupling and carries no more information than the upper limit.
+    """
+
+    improvement = entry["chi2_null"] - float(np.nanmin(np.asarray(entry["chi2"])))
+    return tuple(level for level in levels
+                 if improvement > DELTA_CHI2_2DOF[level]), improvement
+
+
+PREFERRED_COLOR = "#1e3a8a"
+"""Navy, apart from the MiniBooNE regions, the MINERvA lines, and our limits."""
+
+
 def draw_preferred(ax, entry, d_grid=None, levels=(0.68, 0.95),
-                   color=P.BLUE, alphas=(0.38, 0.20), linewidth=1.2,
+                   color=PREFERRED_COLOR, alphas=(0.45, 0.16), linewidth=1.8,
                    zorder=3):
     """Shade the preferred region and outline it.
 
     Drawn on top of the excluded shading but below the annotations, so that the
     two can be read together: the preferred band is where the data would like
-    the signal to be, the excluded region is where it may not be.
+    the signal to be, the excluded region is where it may not be.  ``levels``
+    should come from :func:`closed_levels`; a level at which the null is
+    allowed would shade the plane down to zero coupling.
     """
 
     mass, d_grid, delta, thresholds = preferred_region(entry, d_grid=d_grid,
