@@ -18,9 +18,10 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import numpy as np
 
-from bnb_dipole import analysis, constants as c, hepdata, stats
+from bnb_dipole import analysis, hepdata, stats
+from bnb_dipole import constants as c
 from bnb_dipole.events import majorana_from_dirac
-from bnb_dipole.model import DipoleModel, Dipole32Model
+from bnb_dipole.model import Dipole32Model, DipoleModel
 from bnb_dipole.response import default_response
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))

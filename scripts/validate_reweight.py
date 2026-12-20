@@ -40,10 +40,10 @@ def main():
     parser.add_argument("--jobs", type=int, default=8)
     args = parser.parse_args()
 
+    from bnb_dipole import constants as c
     from bnb_dipole.events import load
     from bnb_dipole.model import DipoleModel
     from bnb_dipole.reweight import reweight
-    from bnb_dipole import constants as c
 
     jobs = [(d, args.attempts, s, args.cone) for s in range(args.seeds)
             for d in D_TEST]

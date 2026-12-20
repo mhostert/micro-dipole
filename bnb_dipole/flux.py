@@ -31,8 +31,9 @@ def _flux_table_path(mode: str = "FHC") -> str:
             return path
     except Exception:
         pass
-    here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    path = os.path.join(here, "data", "beamline", name)
+    from .paths import BEAMLINE
+
+    path = os.path.join(BEAMLINE, name)
     if not os.path.exists(path):
         raise FileNotFoundError(f"BNB flux table {name} not found")
     return path

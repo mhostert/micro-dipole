@@ -52,10 +52,9 @@ from dataclasses import dataclass
 import numpy as np
 
 from . import constants as c
+from . import paths
 
-PROFILE_PATH = os.path.join(
-    os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-    "data", "beamline", "beamline_profile.json")
+PROFILE_PATH = os.path.join(paths.BEAMLINE, "beamline_profile.json")
 """Cached on-axis density profile, so the plots do not need SIREN."""
 
 NUCLEAR_TARGETS = (

@@ -15,12 +15,14 @@ import numpy as np
 from scipy import optimize, stats
 
 from . import constants as c
-from .events import EventSet, concatenate as _concatenate, load, read_meta
+from .events import EventSet, load, read_meta
+from .events import concatenate as _concatenate
 from .geometry import BNBGeometry
 from .model import DipoleModel
 from .response import MicroBooNEResponse
 from .reweight import reweight
 from .stats import SpectrumFit
+
 
 def concatenate(sets: list[EventSet]) -> EventSet:
     """Concatenate event samples that describe disjoint physical processes."""

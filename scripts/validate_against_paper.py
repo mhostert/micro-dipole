@@ -133,8 +133,8 @@ def main() -> int:
     forward = eff.values[:, -1]          # cos(theta) > 0.8, where the signal is
     print(f"         1g0p efficiency at cos(theta) > 0.8 spans "
           f"{np.nanmin(forward):.3f} to {np.nanmax(forward):.3f}")
-    print(f"         published inclusive 1g efficiency spans ~0.10 to ~0.20;")
-    print(f"         paper quotes 10% for the 1g0p ROI")
+    print("         published inclusive 1g efficiency spans ~0.10 to ~0.20;")
+    print("         paper quotes 10% for the 1g0p ROI")
     ok &= check("mean forward efficiency in the plausible published range",
                 float(np.nanmean(forward)), 0.15, tol=0.05, absolute=True)
     print()

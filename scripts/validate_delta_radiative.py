@@ -36,7 +36,8 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import numpy as np
 
-from bnb_dipole import constants as c, hepdata
+from bnb_dipole import constants as c
+from bnb_dipole import hepdata
 from bnb_dipole.events import conversion_probability
 from bnb_dipole.flux import load_bnb_flux
 from bnb_dipole.geometry import FIDUCIAL_INSET, fiducial_half_widths, fiducial_path

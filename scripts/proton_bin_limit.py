@@ -10,14 +10,20 @@ with the signal bounded at zero.
 
     python scripts/proton_bin_limit.py
 """
-import sys, json, os, numpy as np
+import json
+import os
+import sys
+
+import numpy as np
+
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 os.chdir(REPO)
 sys.path.insert(0, REPO)
-from bnb_dipole import analysis, hepdata, constants as c
+from bnb_dipole import analysis, hepdata
 from bnb_dipole.model import DipoleModel
 from bnb_dipole.response import default_response
 from bnb_dipole.reweight import reweight
+
 man = json.load(open("data/sim/v3/scan_manifest_dirac.json"))
 lim = json.load(open("data/limits.json"))["binnings"]
 search = hepdata.inclusive_search()
@@ -34,7 +40,8 @@ dgrid = np.geomspace(1e-7, 1e-4, 121)
 out = {"data": data, "prediction": pred, "systematic": syst, "sigma": float(sig), "s95": float(s95), "s95_expected": float(s95_exp), "masses": [], "limit_95": [], "n_at_0p_limit": []}
 print("m[MeV]  d95(1p count)  d95(1g0p 7 bins)  ratio   N_1p at the 0p limit   proton share of selected Xp there")
 for key, m, d0 in zip(man, lim["coarse"]["masses"], lim["coarse"]["limit_95"]):
-    e = man[key]; ref = DipoleModel(m4=e["m4"], d_mu=e["d_ref"])
+    e = man[key]
+    ref = DipoleModel(m4=e["m4"], d_mu=e["d_ref"])
     ev = analysis.load_mass_point(e["stems"], ref)
     vis = ev.visible_proton
     def n(d, mask):
@@ -43,11 +50,15 @@ for key, m, d0 in zip(man, lim["coarse"]["masses"], lim["coarse"]["limit_95"]):
     N = np.array([n(d, vis) for d in dgrid])
     above = np.nonzero(N > s95)[0]
     if len(above) and above[0] > 0:
-        i = above[0]; d95 = np.exp(np.interp(np.log(s95), np.log(N[i-1:i+1]), np.log(dgrid[i-1:i+1])))
+        i = above[0]
+        d95 = np.exp(np.interp(np.log(s95), np.log(N[i-1:i+1]), np.log(dgrid[i-1:i+1])))
     else:
         d95 = np.inf
-    n1 = n(d0, vis); nall = n(d0, np.ones(len(vis)))
-    out["masses"].append(m); out["limit_95"].append(None if not np.isfinite(d95) else float(d95)); out["n_at_0p_limit"].append(n1)
+    n1 = n(d0, vis)
+    nall = n(d0, np.ones(len(vis)))
+    out["masses"].append(m)
+    out["limit_95"].append(None if not np.isfinite(d95) else float(d95))
+    out["n_at_0p_limit"].append(n1)
     print(f"{1e3*m:6.0f}  {d95:10.2e}  {d0:10.2e}  {d95/d0:6.2f}  {n1:8.2f}  {n1/nall:6.3f}   max N_1p {N.max():.1f}", flush=True)
 json.dump(out, open("data/limits_one_proton.json", "w"), indent=1)
 print("wrote data/limits_one_proton.json")

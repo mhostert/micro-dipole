@@ -11,8 +11,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from siren.DNModelContainer import ModelContainer
 
-from bnb_dipole.model import (DipoleModel, Dipole32Model, decay_width,
-                              reference_coupling)
+from bnb_dipole.model import Dipole32Model, DipoleModel, reference_coupling
 
 
 def main():

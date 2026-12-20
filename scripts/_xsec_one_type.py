@@ -4,7 +4,9 @@ A helper for ``check_decay_kinematics.py``: DarkNews caches its model globally
 within a process, so the Dirac and Majorana cases have to be built in separate
 interpreters.
 """
-import os, sys
+import os
+import sys
+
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from DarkNews.ModelContainer import ModelContainer
 

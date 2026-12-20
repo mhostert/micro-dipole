@@ -21,3 +21,8 @@ dist/
 
 # Cache of scripts/plot_two_state_regions.py, rebuilt in seconds from two_state_scan.npz
 data/two_state_profiles.npz
+
+# Tooling
+.pytest_cache/
+.ruff_cache/
+.venv/

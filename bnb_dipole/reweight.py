@@ -36,7 +36,8 @@ import numpy as np
 
 from . import constants as c
 from .events import EventSet
-from .geometry import decay_path, fiducial_path as _fiducial_path
+from .geometry import decay_path
+from .geometry import fiducial_path as _fiducial_path
 
 HBAR_C = 1.973269804593025e-16  # metres per GeV^-1
 

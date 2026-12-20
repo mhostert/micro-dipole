@@ -22,7 +22,7 @@ is applied once, here, when handing parameters to DarkNews.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, asdict
+from dataclasses import asdict, dataclass
 
 from . import constants as c
 

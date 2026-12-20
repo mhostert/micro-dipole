@@ -41,7 +41,7 @@ DEFAULT_MASSES_32 = [0.05, 0.08, 0.12, 0.20, 0.30, 0.47]
 
 
 def build_model(spec: dict):
-    from bnb_dipole.model import DipoleModel, Dipole32Model
+    from bnb_dipole.model import Dipole32Model, DipoleModel
 
     if "delta" in spec:
         return Dipole32Model(m4=spec["m4"], delta=spec["delta"],

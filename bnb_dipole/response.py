@@ -48,7 +48,7 @@ We assume the 0p map applies to it.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
 import numpy as np
 from scipy.special import erf
@@ -56,7 +56,6 @@ from scipy.special import erf
 from . import constants as c
 from .events import EventSet
 from .hepdata import Efficiency2D
-
 
 PHOTON_THRESHOLD_MEV = 20.0
 """True photon energy below which a shower is not signal [MeV]."""

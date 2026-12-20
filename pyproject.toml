@@ -4,23 +4,48 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "bnb-dipole"
-version = "0.1.0"
+dynamic = ["version"]
 description = "Dipole-portal heavy neutral leptons on the BNB at MicroBooNE, with SIREN and DarkNews"
 readme = "README.md"
-requires-python = ">=3.9"
+requires-python = ">=3.10"
 license = {text = "MIT"}
 authors = [{name = "Matheus Hostert"}]
 dependencies = [
     "numpy>=1.22",
     "scipy>=1.8",
     "matplotlib>=3.6",
-    "h5py>=3.0",
-    "awkward>=2.0",
 ]
 
 [project.optional-dependencies]
-simulation = ["siren>=0.0.3", "DarkNews>=0.4.6"]
-notebook = ["jupyter", "ipykernel"]
+# Needed only to generate events.  The fits and figures run from the files in data/.
+simulation = ["siren>=0.1.0", "DarkNews>=1.1"]
+notebook = ["jupyter", "ipykernel", "nbformat"]
+dev = ["pytest>=7", "ruff>=0.6"]
+
+[project.urls]
+Repository = "https://github.com/mhostert/micro-dipole"
 
 [tool.setuptools]
 packages = ["bnb_dipole"]
+
+[tool.setuptools.dynamic]
+version = {attr = "bnb_dipole.__version__"}
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"
+extend-exclude = ["notebooks", "resources", "data"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I"]
+ignore = ["E501", "E731", "E741"]
+
+[tool.ruff.lint.per-file-ignores]
+# Scripts put the repository on sys.path before importing the package, so
+# they also run without an installation.
+"scripts/*.py" = ["E402"]
+"bnb_dipole/__init__.py" = ["F401"]

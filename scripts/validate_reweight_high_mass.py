@@ -8,11 +8,15 @@ contain the same events, so the comparison is paired.
 
     python scripts/validate_reweight_high_mass.py
 """
-import os, sys, json
+import json
+import os
+import sys
 from concurrent.futures import ProcessPoolExecutor
+
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, REPO)
 import numpy as np
+
 OUT = os.path.join(REPO, "data", "sim", "v3", "validation")
 POINTS = {0.47: 1.9e-6, 1.0: 9.0e-6}
 
@@ -24,10 +28,10 @@ def one(args):
     return m, d, run(cfg, outdir=OUT, verbose=False)
 
 def main():
-    from bnb_dipole.model import DipoleModel, reference_coupling
-    from bnb_dipole.events import load
-    from bnb_dipole.reweight import reweight
     from bnb_dipole import constants as c
+    from bnb_dipole.events import load
+    from bnb_dipole.model import DipoleModel, reference_coupling
+    from bnb_dipole.reweight import reweight
     jobs = []
     for m, d in POINTS.items():
         for s in range(3):
@@ -39,7 +43,8 @@ def main():
     rows = []
     for m, d in POINTS.items():
         dref = reference_coupling(m)
-        ref = load(stems[(m, dref)]); direct = load(stems[(m, d)])
+        ref = load(stems[(m, dref)])
+        direct = load(stems[(m, d)])
         w = reweight(ref, DipoleModel(m4=m, d_mu=dref), DipoleModel(m4=m, d_mu=d)) * c.POT_PHOTON_SEARCH
         row = dict(m=m, d=d, d_ref=dref, direct=direct.rate(), direct_error=direct.rate_error(),
                    reweighted=float(w.sum()), reweighted_error=float(np.sqrt((w**2).sum())),
@@ -47,7 +52,8 @@ def main():
                    )
         row["ratio"] = row["reweighted"] / row["direct"]
         row["pull"] = float((row["reweighted"] - row["direct"]) / np.hypot(row["direct_error"], row["reweighted_error"]))
-        rows.append(row); print(row, flush=True)
+        rows.append(row)
+        print(row, flush=True)
     json.dump(rows, open(os.path.join(REPO, "data/sim/v3/reweight_validation_high_mass.json"), "w"), indent=2)
 
 if __name__ == "__main__":

@@ -29,7 +29,7 @@ import numpy as np
 from bnb_dipole import constants as c
 from bnb_dipole import events as E
 from bnb_dipole.flux import load_bnb_flux
-from bnb_dipole.geometry import BNBGeometry, fiducial_half_widths
+from bnb_dipole.geometry import fiducial_half_widths
 from bnb_dipole.model import DipoleModel
 from bnb_dipole.simulate import SimulationConfig, flux_reference_distance, run
 

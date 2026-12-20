@@ -18,18 +18,23 @@ from . import (  # noqa: F401
     flux,
     geometry,
     hepdata,
+    limits,
     model,
+    paths,
     plotting,
     response,
     reweight,
     simulate,
     stats,
+    tables,
+    two_state,
 )
 from .model import BENCHMARKS, DipoleModel  # noqa: F401
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"
 __all__ = [
     "analysis", "constants", "events", "flux", "geometry", "hepdata",
-    "model", "plotting", "response", "reweight", "simulate", "stats",
+    "limits", "model", "paths", "plotting", "response", "reweight", "simulate",
+    "stats", "tables", "two_state", "__version__",
     "DipoleModel", "BENCHMARKS",
 ]

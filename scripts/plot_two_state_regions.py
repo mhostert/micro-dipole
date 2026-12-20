@@ -28,8 +28,8 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, REPO)
 sys.path.insert(0, os.path.join(REPO, "scripts"))
 
-import numpy as np
 import matplotlib
+import numpy as np
 
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
@@ -60,6 +60,7 @@ def _profile_mass(args):
 
     templates, d_grid, d_unit = args
     from scan_two_state import searches
+
     from bnb_dipole import stats
 
     amplitude = (d_grid / d_unit) ** 2

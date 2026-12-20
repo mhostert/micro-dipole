@@ -22,19 +22,18 @@ from __future__ import annotations
 
 import json
 import os
-import re
 import subprocess
 from dataclasses import dataclass
 
 import numpy as np
 
+from . import paths
+
 RECORD_ID = "ins2878293"
 RECID = 158440
 VERSION = 1
 
-DATA_DIR = os.path.join(
-    os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data", "hepdata"
-)
+DATA_DIR = paths.HEPDATA
 
 TABLE_IDS = {
     "1_gamma_Xp_Shower_Energy": 1770652,

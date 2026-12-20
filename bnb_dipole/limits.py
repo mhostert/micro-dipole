@@ -20,13 +20,10 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from . import constants as c
+from . import paths
 from . import plotting as P
 
-DATA_DIR = os.path.join(
-    os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-    "data", "constraints",
-)
+DATA_DIR = paths.CONSTRAINTS
 
 # Fine-structure constant and electron mass, to convert a neutrino magnetic
 # moment in Bohr-magneton-like units into the dipole coupling d [GeV^-1].
@@ -198,10 +195,8 @@ def close_region(mass_mev: np.ndarray, d_mu: np.ndarray, reorder: bool = True):
     y = np.asarray(d_mu, dtype=float)
 
     if reorder:
-        sx = np.sign(x)
         ssx = np.where(np.abs(x) < 1, -1.0, 1.0)
         tx = ssx * np.log(np.abs(x))
-        sy = np.sign(y)
         ssy = np.where(np.abs(y) < 1, -1.0, 1.0)
         ty = ssy * np.log(np.abs(y))
 
@@ -386,10 +381,7 @@ def load_results(path: str | None = None) -> dict:
     """
 
     if path is None:
-        path = os.path.join(
-            os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-            "data", "limits.json",
-        )
+        path = os.path.join(paths.DATA, "limits.json")
     import json
 
     with open(path) as handle:

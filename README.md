@@ -38,9 +38,15 @@ sections and the HNL decay. [WRITEUP.md](WRITEUP.md) gives the full account.
 ## Install
 
 ```bash
-pip install -e .
-pip install siren DarkNews      # for the simulation
+pip install -e .                 # fits and figures, from the files in data/
+pip install -e ".[simulation]"   # adds SIREN and DarkNews, to generate events
+pip install -e ".[dev]"          # adds pytest and ruff
 ```
+
+The package reads its inputs from `data/` in the checkout, so the editable
+install is required. We check changes with `ruff check .` and `pytest`, which
+also run on every push (`.github/workflows/ci.yml`). The version is set in
+`bnb_dipole/__init__.py` and the history is in [CHANGELOG.md](CHANGELOG.md).
 
 The analysis modules (HEPData, response, statistics, plotting) do not import
 SIREN or DarkNews, so the notebooks run from cached simulation output.
@@ -79,6 +85,7 @@ committed.
 
 | module | content |
 |---|---|
+| `paths.py` | locations of the files in `data/` |
 | `constants.py` | detector, exposure, and selection numbers, each with its source |
 | `geometry.py` | the SIREN SBN geometry: regions, density profile, column depths |
 | `model.py` | the dipole models, `d_mu` to `mu_tr_mu4`, decay widths, benchmarks |
@@ -383,4 +390,4 @@ this distribution correctly, and the correction we applied to earlier versions
 
 ## License
 
-MIT.
+MIT, see [LICENSE](LICENSE).

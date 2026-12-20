@@ -75,8 +75,7 @@ import numpy as np
 
 from . import constants as c
 from . import tables
-from .geometry import (DECAY_MARGIN, NUCLEAR_TARGETS, BNBGeometry,
-                       GeometryProbe, fiducial_path)
+from .geometry import DECAY_MARGIN, NUCLEAR_TARGETS, BNBGeometry, GeometryProbe, fiducial_path
 from .model import DipoleModel
 
 PDG_PROTON = 2212
